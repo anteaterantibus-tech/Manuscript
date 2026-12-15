@@ -1,6 +1,40 @@
 (() => {
   'use strict';
 
+  // Минимальные полифилы для старых WebView (Android 7 и подобных)
+  if (typeof Element !== 'undefined') {
+    if (!Element.prototype.append) {
+      Element.prototype.append = function () {
+        for (let i = 0; i < arguments.length; i++) {
+          const a = arguments[i];
+          this.appendChild(typeof a === 'string' ? document.createTextNode(a) : a);
+        }
+      };
+    }
+    if (!Element.prototype.replaceChildren) {
+      Element.prototype.replaceChildren = function () {
+        while (this.firstChild) this.removeChild(this.firstChild);
+        this.append.apply(this, arguments);
+      };
+    }
+  }
+  if (typeof DocumentFragment !== 'undefined' && !DocumentFragment.prototype.append) {
+    DocumentFragment.prototype.append = function () {
+      for (let i = 0; i < arguments.length; i++) {
+        const a = arguments[i];
+        this.appendChild(typeof a === 'string' ? document.createTextNode(a) : a);
+      }
+    };
+  }
+  if (!String.prototype.padStart) {
+    String.prototype.padStart = function (len, pad) {
+      let s = String(this);
+      pad = pad == null ? ' ' : String(pad);
+      while (s.length < len) s = pad + s;
+      return s.slice(-Math.max(len, s.length));
+    };
+  }
+
   const BASE_COLS = 52;
   const A4_RATIO = 297 / 210; // высота / ширина листа A4 (портрет, 1 : 1.414)
 

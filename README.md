@@ -57,7 +57,7 @@ npm run package      # сборка dist\Manuscript-win32-x64\Manuscript.exe
 
 ### Android (APK)
 
-Нужны JDK 11+, Python 3 и Android SDK (build-tools и платформа `android-12`). Укажите путь к SDK через `ANDROID_SDK_ROOT` или `ANDROID_HOME` (либо положите SDK в `android-sdk/`).
+Поддерживается Android 7.0+ (API 24+), альбомная и портретная ориентация; рекомендуется обновлённый Android System WebView из Play Store. Нужны JDK 11+, Python 3 и Android SDK (build-tools и платформа `android-12`). Укажите путь к SDK через `ANDROID_SDK_ROOT` или `ANDROID_HOME` (либо положите SDK в `android-sdk/`). На Android 7–9 PDF сохраняется в папку приложения `Android/data/ru.mashinka.typewriter/files/Download/Manuscript`, на Android 10+ — в `Загрузки/Manuscript`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File android\build.ps1
@@ -194,7 +194,7 @@ npm run package      # build dist\Manuscript-win32-x64\Manuscript.exe
 
 Or from the repo root: `powershell -ExecutionPolicy Bypass -File desktop\build-pc.ps1` (after `npm install` in `desktop/`). The desktop app starts a local server on `127.0.0.1:4123` and stores data in the user profile (`userData/data`), not next to the executable.
 
-**Android (APK):** requires JDK 11+, Python 3 and Android SDK (build-tools and platform `android-12`). Set `ANDROID_SDK_ROOT` or `ANDROID_HOME` (or place the SDK in `android-sdk/`), then run:
+**Android (APK):** supports Android 7.0+ (API 24+), landscape and portrait orientation; an up-to-date Android System WebView from Play Store is recommended. Requires JDK 11+, Python 3 and Android SDK (build-tools and platform `android-12`). Set `ANDROID_SDK_ROOT` or `ANDROID_HOME` (or place the SDK in `android-sdk/`), then run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File android\build.ps1
@@ -274,4 +274,4 @@ The bot can also run as a separate process: `TELEGRAM_BOT_TOKEN=... MASHINKA_SER
 
 - No preconfigured server, tokens or user data exist in the sources or the build.
 - Projects and settings are stored locally; sync works only with your own server.
-- PDFs are saved locally (on Android — in `Downloads/Manuscript`).
+- PDFs are saved locally (on Android 10+ — in `Downloads/Manuscript`; on Android 7–9 — in the app folder `Android/data/ru.mashinka.typewriter/files/Download/Manuscript`).

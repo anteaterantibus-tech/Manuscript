@@ -31,7 +31,7 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 Write-Host "== aapt2 link =="
 & "$bt\aapt2.exe" link -o "$build\base.apk" -I "$androidJar" --manifest "$here\AndroidManifest.xml" `
     "$build\res.zip" --java "$build\gen" -A "$here\assets" `
-    --min-sdk-version 26 --target-sdk-version 31 --version-code 2 --version-name 1.1
+    --min-sdk-version 24 --target-sdk-version 31 --version-code 3 --version-name 1.2
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 # 3. Compile Java

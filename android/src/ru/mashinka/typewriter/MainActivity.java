@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,9 +14,11 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.graphics.Insets;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -74,24 +75,10 @@ public class MainActivity extends Activity {
         // Полноэкранный режим — только после setContentView, когда DecorView уже создан
         hideSystemBars();
 
-        // Экранная клавиатура: поджимаем WebView вверх на высоту IME
+        // Экранная клавиатура: на Android 11+ поджимаем WebView вверх на высоту IME.
+        // На Android 7–10 работает штатный adjustResize из манифеста.
         if (Build.VERSION.SDK_INT >= 30) {
-            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    Insets ime = insets.getInsets(WindowInsets.Type.ime());
-                    ViewGroup.LayoutParams lp = webView.getLayoutParams();
-                    if (lp instanceof ViewGroup.MarginLayoutParams) {
-                        ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-                        if (mlp.bottomMargin != ime.bottom) {
-                            mlp.bottomMargin = ime.bottom;
-                            webView.setLayoutParams(mlp);
-                        }
-                    }
-                    return WindowInsets.CONSUMED;
-                }
-            });
-            root.requestApplyInsets();
+            Api30.setupKeyboardInsets(root, webView);
         }
 
         WebView.setWebContentsDebuggingEnabled(true);
@@ -212,23 +199,10 @@ public class MainActivity extends Activity {
             try {
                 final byte[] data = Base64.decode(base64, Base64.DEFAULT);
                 if (Build.VERSION.SDK_INT >= 29) {
-                    ContentValues cv = new ContentValues();
-                    cv.put(MediaStore.Downloads.DISPLAY_NAME, safe);
-                    cv.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
-                    cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Manuscript");
-                    cv.put(MediaStore.Downloads.IS_PENDING, 1);
-                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                    if (uri == null) throw new Exception("не удалось создать файл");
-                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                        if (os == null) throw new Exception("нет потока записи");
-                        os.write(data);
-                    }
-                    cv.clear();
-                    cv.put(MediaStore.Downloads.IS_PENDING, 0);
-                    getContentResolver().update(uri, cv, null, null);
+                    Api29.saveToDownloads(MainActivity.this, safe, data);
                     toast("PDF сохранён: Загрузки/Manuscript/" + safe);
                 } else {
-                    File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Mashinka");
+                    File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Manuscript");
                     if (!dir.exists()) dir.mkdirs();
                     File out = new File(dir, safe);
                     try (FileOutputStream fos = new FileOutputStream(out)) {
@@ -239,6 +213,63 @@ public class MainActivity extends Activity {
             } catch (final Exception e) {
                 toast("Не удалось сохранить PDF: " + e.getMessage());
             }
+        }
+    }
+
+    /** API 29+ (Android 10+): запись PDF в общие «Загрузки/Manuscript». */
+    private static class Api29 {
+        static void saveToDownloads(Activity activity, String safe, byte[] data) throws Exception {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+            cv.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+            cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Manuscript");
+            cv.put(MediaStore.Downloads.IS_PENDING, 1);
+            Uri uri = activity.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) throw new Exception("не удалось создать файл");
+            try (OutputStream os = activity.getContentResolver().openOutputStream(uri)) {
+                if (os == null) throw new Exception("нет потока записи");
+                os.write(data);
+            }
+            cv.clear();
+            cv.put(MediaStore.Downloads.IS_PENDING, 0);
+            activity.getContentResolver().update(uri, cv, null, null);
+        }
+    }
+
+    /** API 30+ (Android 11+): обработка IME и полноэкранный режим без падения на старых версиях. */
+    private static class Api30 {
+        static void setupKeyboardInsets(FrameLayout root, final WebView webView) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                    ViewGroup.LayoutParams lp = webView.getLayoutParams();
+                    if (lp instanceof ViewGroup.MarginLayoutParams) {
+                        ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                        if (mlp.bottomMargin != ime.bottom) {
+                            mlp.bottomMargin = ime.bottom;
+                            webView.setLayoutParams(mlp);
+                        }
+                    }
+                    return WindowInsets.CONSUMED;
+                }
+            });
+            root.requestApplyInsets();
+        }
+
+        static boolean hideSystemBars(Window window) {
+            try {
+                window.setDecorFitsSystemWindows(false);
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    return true;
+                }
+            } catch (Exception ignored) {
+                // на некоторых прошивках (EMUI/HarmonyOS) контроллер доступен только после прикрепления окна
+            }
+            return false;
         }
     }
 
@@ -292,27 +323,17 @@ public class MainActivity extends Activity {
     }
 
     private void hideSystemBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            try {
-                getWindow().setDecorFitsSystemWindows(false);
-                WindowInsetsController controller = getWindow().getInsetsController();
-                if (controller != null) {
-                    controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                    controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                }
-            } catch (Exception ignored) {
-                // на некоторых прошивках (EMUI/HarmonyOS) контроллер доступен только после прикрепления окна
-            }
-        } else {
-            View decor = getWindow().getDecorView();
-            decor.setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        if (Build.VERSION.SDK_INT >= 30 && Api30.hideSystemBars(getWindow())) {
+            return;
         }
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     @Override
