@@ -13,6 +13,7 @@
 | Платформа | Файл | Размер | Как запустить |
 |---|---|---|---|
 | **Windows 10/11 x64** | `Manuscript-Setup-1.2.0-x64.exe` | ≈ 117 МБ | Запустите установщик. Установка в профиль пользователя (без прав администратора), ярлыки на рабочем столе и в меню «Пуск». |
+| **Windows 10/11 x64 (портативная)** | `Manuscript-1.2.0-windows-x64.zip` | ≈ 156 МБ | Распакуйте архив и запустите `Manuscript\Manuscript.exe` — установка не требуется. |
 | **Android 7.0+** | `Manuscript-1.2.0-android.apk` | ≈ 1,2 МБ | Разрешите установку из неизвестных источников и откройте APK. |
 
 В сборках нет предустановленного сервера, токенов и пользовательских проектов. Установщик Windows без коммерческой подписи кода, поэтому SmartScreen может показать предупреждение. При удалении программы данные в профиле пользователя сохраняются.
@@ -148,6 +149,7 @@ Ready-to-use builds are available in [Releases](https://github.com/anteaterantib
 | Platform | File | Size | How to run |
 |---|---|---|---|
 | **Windows 10/11 x64** | `Manuscript-Setup-1.2.0-x64.exe` | ≈ 117 MB | Run the installer. It installs per user (no administrator rights required) and creates Desktop and Start Menu shortcuts. |
+| **Windows 10/11 x64 (portable)** | `Manuscript-1.2.0-windows-x64.zip` | ≈ 156 MB | Unzip the archive and run `Manuscript\Manuscript.exe` — no installation needed. |
 | **Android 7.0+** | `Manuscript-1.2.0-android.apk` | ≈ 1.2 MB | Allow installs from unknown sources and open the APK. |
 
 The builds contain no preconfigured server, tokens or user projects. The Windows installer is not commercially code-signed, so SmartScreen may show a warning. Uninstalling the app keeps your data in the user profile.
