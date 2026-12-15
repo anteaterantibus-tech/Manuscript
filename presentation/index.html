@@ -87,6 +87,7 @@
 
   .slide-inner {
     width: min(1180px, 100%);
+    min-width: 0;
     margin: auto;
   }
 
@@ -186,8 +187,9 @@
   .slide.light .big-stat { color: var(--ink); }
 
   /* --- титульный слайд --- */
-  .title-slide { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr); gap: clamp(24px, 4vw, 64px); align-items: center; }
-  .title-slide h1 { font-size: clamp(50px, 9vw, 112px); }
+  .title-slide { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(220px, 0.82fr); gap: clamp(20px, 3.5vw, 56px); align-items: center; }
+  .title-slide > * { min-width: 0; }
+  .title-slide h1 { font-size: clamp(44px, 6.2vw, 92px); white-space: nowrap; }
   .title-sub {
     margin-top: 18px;
     font-family: var(--mono);
@@ -222,7 +224,7 @@
     padding-bottom: 42px;
   }
   .paper {
-    width: min(310px, 70vw);
+    width: min(285px, 68vw);
     aspect-ratio: 210 / 297;
     background: linear-gradient(180deg, #fbf7ee 0%, #f3ead7 60%, #ede0c8 100%);
     border-radius: 2px;
@@ -510,6 +512,7 @@
 
   @media (max-width: 900px) {
     .title-slide { grid-template-columns: 1fr; }
+    .title-slide h1 { white-space: normal; font-size: clamp(44px, 11vw, 84px); }
     .paper-stage { display: none; }
     .grid.cols-4, .grid.cols-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tpl-grid, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
