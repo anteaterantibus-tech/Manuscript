@@ -2627,8 +2627,6 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
     font-style: normal;
   }
 
-  .rail-empty br { display: none; }
-
   .rail-foot {
     flex: 0 0 auto;
     width: 148px;
