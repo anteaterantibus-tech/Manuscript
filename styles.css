@@ -3249,3 +3249,185 @@ body.theme-sepia {
   --seg-bg: rgba(0, 0, 0, 0.3);
   --overlay-bg: rgba(14, 7, 2, 0.72);
 }
+
+/* ============ КОМПАКТНЫЕ НАСТРОЙКИ ПРИЛОЖЕНИЯ ============ */
+
+.modal-card.settings-card {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 20px);
+  padding: 14px 18px 12px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.modal-card.settings-card::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+.modal-card.settings-card .modal-title { margin-bottom: 7px; font-size: 16px; }
+
+.settings-card .as-row { gap: 8px; margin-top: 8px; }
+.settings-card .as-row.as-col { gap: 4px; }
+.settings-card .as-label { flex: 0 0 112px; font-size: 10px; letter-spacing: 0.08em; }
+.settings-card .as-row.as-col .as-label { flex: 0 0 auto; }
+.settings-card .rp-note { margin: 0; font-size: 10.5px; line-height: 1.3; }
+
+/* единый стиль всех кнопок и активных состояний в настройках */
+.settings-card .rp-seg,
+.settings-card .genre-chips,
+.settings-card .theme-grid,
+.settings-card .light-grid { gap: 6px; }
+
+.settings-card .rp-seg {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.settings-card .rp-seg button,
+.settings-card .genre-chips button,
+.settings-card .theme-card,
+.settings-card .light-card {
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: var(--app-text-soft);
+  font-family: inherit;
+  box-shadow: none;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.settings-card .rp-seg button:hover,
+.settings-card .genre-chips button:hover,
+.settings-card .theme-card:hover,
+.settings-card .light-card:hover {
+  border-color: var(--app-border-strong);
+  background: var(--app-surface-hover);
+  color: var(--app-text);
+  filter: none;
+}
+
+.settings-card .rp-seg button.active,
+.settings-card .genre-chips button.active,
+.settings-card .theme-card.active,
+.settings-card .light-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--app-text);
+  box-shadow: 0 0 0 1px var(--accent-ring);
+  font-weight: 600;
+}
+
+/* язык */
+.settings-card .rp-seg button {
+  flex: 1 1 0;
+  padding: 5px 8px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* темы: 3 колонки × 2 ряда, компактные карточки */
+.settings-card .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.settings-card .theme-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px 5px 5px;
+  text-align: left;
+  border-radius: 8px;
+}
+.settings-card .theme-prev {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 30px;
+  margin: 0;
+  border-radius: 5px;
+}
+.settings-card .theme-prev .tp-paper { left: 26%; right: 26%; top: 4px; bottom: 7px; }
+.settings-card .theme-prev .tp-mach { height: 7px; }
+.settings-card .theme-name {
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-card .theme-desc { display: none; }
+
+/* под жанр */
+.settings-card .genre-chips { flex-wrap: wrap; gap: 5px; }
+.settings-card .genre-chips button {
+  padding: 4px 8px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  border-radius: 8px;
+}
+
+/* освещение */
+.settings-card .light-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.settings-card .light-card {
+  padding: 4px 5px 5px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  border-radius: 8px;
+}
+.settings-card .light-swatch { height: 20px; margin-bottom: 3px; border-radius: 4px; }
+
+/* яркость и звук */
+.settings-card #lightIntensityRow { gap: 8px; }
+.settings-card #lightIntensityRow .as-label { flex: 0 0 112px; }
+.settings-card .rp-range { flex: 1 1 auto; min-width: 0; }
+.settings-card .rp-val { flex: 0 0 34px; text-align: right; font-size: 11px; }
+.settings-card .rp-check { gap: 6px; margin-top: 0; font-size: 11.5px; line-height: 1.2; }
+.settings-card .rp-check input { width: 14px; height: 14px; }
+
+/* обновления */
+.settings-card .as-update { margin-top: 8px; padding-top: 8px; align-items: center; }
+.settings-card .as-update-info { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.settings-card .as-update-info .as-label { margin: 0; flex: 0 0 auto; }
+.settings-card #updateStatus { font-size: 10.5px; line-height: 1.3; }
+
+/* кнопки внизу — в том же едином стиле */
+.settings-card .pill-btn,
+.settings-card .pill-btn.primary,
+.settings-card .pill-btn.small,
+.settings-card .pill-btn.ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-text-soft);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.settings-card .pill-btn:hover,
+.settings-card .pill-btn.primary:hover,
+.settings-card .pill-btn.small:hover,
+.settings-card .pill-btn.ghost:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--app-text);
+  filter: none;
+}
+.settings-card .pill-btn:disabled { opacity: 0.55; cursor: default; }
+.settings-card .modal-actions { margin-top: 9px; gap: 7px; }
+.settings-card #updateCheckBtn { flex: 0 0 auto; white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .modal-card.settings-card { padding: 12px 13px 11px; }
+  .settings-card .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-card .as-label { flex-basis: 92px; }
+  .settings-card .as-update { flex-direction: column; align-items: stretch; gap: 7px; }
+  .settings-card #updateCheckBtn { width: 100%; }
+}

@@ -4038,7 +4038,9 @@ let dlgTemplate = 'free';
       nm.textContent = (lang === 'en' && THEME_EN[id]) ? THEME_EN[id].name : t.name;
       const ds = document.createElement('div');
       ds.className = 'theme-desc';
-      ds.textContent = (lang === 'en' && THEME_EN[id]) ? THEME_EN[id].desc : t.desc;
+      const descText = (lang === 'en' && THEME_EN[id]) ? THEME_EN[id].desc : t.desc;
+      ds.textContent = descText;
+      b.title = descText;
 
       b.append(prev, nm, ds);
       b.addEventListener('click', () => selectTheme(id));
