@@ -2460,6 +2460,34 @@ let dlgTemplate = 'free';
     render({ noAnim: true, silent: true });
   }
 
+  // Обычное удаление (не зачёркивание): Shift+Backspace — один символ, Ctrl+Backspace — слово
+  function deleteBackwardReal(byWord) {
+    const text = ta.value;
+    const s = ta.selectionStart == null ? text.length : ta.selectionStart;
+    const en = ta.selectionEnd == null ? s : ta.selectionEnd;
+    let from = s;
+    let to = s;
+    if (s !== en) {
+      from = Math.min(s, en);
+      to = Math.max(s, en);
+    } else if (s > 0) {
+      from = s - 1;
+      to = s;
+      if (byWord) {
+        let i = s - 1;
+        while (i >= 0 && /\s/.test(text[i])) i--;
+        while (i >= 0 && !/\s/.test(text[i])) i--;
+        from = i + 1;
+      }
+    } else {
+      return false;
+    }
+    ta.focus({ preventScroll: true });
+    ta.setRangeText('', from, to, 'end');
+    processChange(false);
+    return true;
+  }
+
   // В режиме эмуляции печатной машинки Backspace не стирает, а зачёркивает:
   // букву перед кареткой или выделенный фрагмент. Возвращает true, если обработано.
   function strikeAtCaret() {
@@ -2559,6 +2587,26 @@ let dlgTemplate = 'free';
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) {
       e.preventDefault();
       selectCurrentPage();
+      return;
+    }
+
+    // Настоящее удаление в режиме машинки: Shift+Backspace — символ, Ctrl+Backspace — слово
+    if (e.key === 'Backspace' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      ensureAudio();
+      playClick(0.68, 0.7);
+      lastKeyClick = performance.now();
+      jiggle();
+      deleteBackwardReal(false);
+      return;
+    }
+    if (e.key === 'Backspace' && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      e.preventDefault();
+      ensureAudio();
+      playClick(0.68, 0.7);
+      lastKeyClick = performance.now();
+      jiggle();
+      deleteBackwardReal(true);
       return;
     }
 
