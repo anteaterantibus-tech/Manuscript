@@ -718,7 +718,7 @@
         <div class="card">
           <span class="big-stat">PDF</span>
           <h3>Печать проекта</h3>
-          <p>Обложка с&nbsp;печатью статуса + все листы с&nbsp;текстом и&nbsp;пометками. На&nbsp;Android 10+ — в&nbsp;«Загрузки/Manuscript».</p>
+          <p>Обложка с&nbsp;печатью статуса и&nbsp;все листы с&nbsp;текстом и&nbsp;пометками — одним файлом. На&nbsp;Android 10+ — в&nbsp;«Загрузки/Manuscript».</p>
         </div>
       </div>
       <div class="grid cols-2" style="margin-top: 14px">
@@ -787,31 +787,31 @@
         <div class="platform">
           <div class="ico">WWW</div>
           <h3>Веб</h3>
-          <p>Чистые HTML, CSS и JavaScript без фреймворков. Запуск одной командой <strong>node server.js</strong>.</p>
+          <p>Открывается в&nbsp;браузере по&nbsp;ссылке — ничего устанавливать не&nbsp;нужно.</p>
           <ul>
-            <li>Работает в современном браузере</li>
-            <li>Локальный сервер хранит проекты</li>
-            <li>Адаптив: планшет, телефон, ПК</li>
+            <li>Работает на ПК, планшете и телефоне</li>
+            <li>Проекты хранятся на устройстве</li>
+            <li>Можно писать без интернета</li>
           </ul>
         </div>
         <div class="platform">
           <div class="ico">PC</div>
-          <h3>Windows · Electron</h3>
-          <p>Тот же веб-интерфейс в&nbsp;нативном окне с&nbsp;встроенным локальным сервером на&nbsp;127.0.0.1.</p>
+          <h3>Windows</h3>
+          <p>Отдельное приложение для компьютера: запускается с&nbsp;ярлыка и&nbsp;работает без браузера.</p>
           <ul>
-            <li>Данные в профиле пользователя</li>
-            <li>Сборка: electron-packager</li>
+            <li>Знакомый интерфейс в отдельном окне</li>
+            <li>Данные сохраняются в профиле</li>
             <li>Готовый <strong>Manuscript.exe</strong></li>
           </ul>
         </div>
         <div class="platform">
           <div class="ico">APK</div>
           <h3>Android 7+</h3>
-          <p>WebView + нативный мост для HTTP-синхронизации и&nbsp;сохранения PDF. Сборка без Gradle.</p>
+          <p>Приложение для планшетов и&nbsp;телефонов на&nbsp;Android 7.0 и&nbsp;новее.</p>
           <ul>
-            <li>API 24+, портрет и альбом</li>
+            <li>Портретная и альбомная ориентация</li>
             <li>Панель листов сверху, сворачивается свайпом</li>
-            <li>Размер листа не мельчает при клавиатуре</li>
+            <li>Лист не мельчает при экранной клавиатуре</li>
           </ul>
         </div>
       </div>
@@ -822,143 +822,80 @@
   <section class="slide" data-title="Синхронизация">
     <div class="slide-inner">
       <div class="kicker">07 · Синхронизация</div>
-      <h2>Свой сервер, а не чужой облачный</h2>
-      <div class="sync-diagram">
-        <div class="sync-node">
-          <span class="n">УСТРОЙСТВО A</span>
-          <strong>Планшет</strong>
-          <small>локальные проекты<br>личный код XXXX-XXXX</small>
+      <h2>Один код — проекты на всех устройствах</h2>
+      <p class="lead">Работайте с&nbsp;одними и&nbsp;теми же проектами на&nbsp;планшете, телефоне и&nbsp;ПК. Локальная копия всегда остаётся на&nbsp;устройстве, а&nbsp;синхронизация сама подтягивает изменения.</p>
+      <div class="grid cols-3" style="margin-top: 22px">
+        <div class="card hi">
+          <span class="num">КАК ПОДКЛЮЧИТЬ</span>
+          <h3>Адрес и личный код</h3>
+          <p>Откройте «Проекты» → «Синхронизация», введите адрес сервера и&nbsp;код, которые дал владелец, и&nbsp;нажмите «Сохранить и&nbsp;синхронизировать».</p>
         </div>
-        <div class="sync-arrow">⇄<small>POST /api/sync</small></div>
-        <div class="sync-node hi" style="border-color: rgba(226,178,60,.45)">
-          <span class="n">ВАШ СЕРВЕР</span>
-          <strong>server.js</strong>
-          <small>Node.js без зависимостей<br>projects.json + users/</small>
+        <div class="card">
+          <span class="num">АВТОМАТИЧЕСКИ</span>
+          <h3>Ничего не нужно нажимать</h3>
+          <p>Обмен идёт при запуске, после правок, при возвращении в&nbsp;приложение и&nbsp;каждые 15&nbsp;секунд. Более свежие правки не&nbsp;затираются.</p>
         </div>
-        <div class="sync-arrow">⇄<small>X-Mashinka-Token</small></div>
-        <div class="sync-node">
-          <span class="n">УСТРОЙСТВО B</span>
-          <strong>ПК</strong>
-          <small>локальные проекты<br>тот же личный код</small>
+        <div class="card">
+          <span class="num">БЕЗ ИНТЕРНЕТА</span>
+          <h3>Пишите офлайн</h3>
+          <p>Текст сохраняется на&nbsp;устройстве. Когда сеть появится, проекты догонят остальные устройства. Удалённое не&nbsp;возвращается.</p>
         </div>
       </div>
+      <p style="margin-top: 16px; font-size: 12px">Синхронизация необязательна: без неё приложение работает полностью локально. Данные уходят только на&nbsp;указанный вами сервер.</p>
+    </div>
+  </section>
+
+  <!-- 9. С чего начать -->
+  <section class="slide" data-title="С чего начать">
+    <div class="slide-inner">
+      <div class="kicker">08 · С чего начать</div>
+      <h2>Первые шаги</h2>
       <div class="step-list">
         <div class="step">
-          <b>01 · ОБМЕН</b>
-          <p>Клиент отправляет проекты и&nbsp;карту удалений, сервер возвращает общее состояние.</p>
+          <b>01 · СОЗДАЙТЕ ПРОЕКТ</b>
+          <p>Введите название, выберите шаблон — Книга, Сценарий, Заметка, Стихи или Свободный — и&nbsp;обложку.</p>
         </div>
         <div class="step">
-          <b>02 · СЛИЯНИЕ</b>
-          <p>Для каждого проекта побеждает версия с&nbsp;более новым <strong>updatedAt</strong>. Свои свежие правки не&nbsp;затираются.</p>
+          <b>02 · ПЕЧАТАЙТЕ</b>
+          <p>Лист A4 поднимается из&nbsp;машинки. <strong>Ctrl+Enter</strong> вытаскивает лист, <strong>Ctrl+A</strong> выделяет текст текущего листа.</p>
         </div>
         <div class="step">
-          <b>03 · УДАЛЕНИЯ</b>
-          <p>Надгробия <strong>deleted: id → время</strong> не&nbsp;дают удалённому проекту вернуться с&nbsp;другого устройства.</p>
+          <b>03 · СОБЕРИТЕ PDF</b>
+          <p>Готовые листы — в&nbsp;панели листов. Клик по&nbsp;миниатюре возвращает лист в&nbsp;машинку, «Скачать PDF» собирает обложку и&nbsp;все листы.</p>
         </div>
         <div class="step">
-          <b>04 · ТРИГГЕРЫ</b>
-          <p>Старт, сохранение (~0,9 с), фокус окна, выход из&nbsp;проекта и&nbsp;каждые 15 секунд.</p>
+          <b>04 · НАСТРОЙТЕ ПОД СЕБЯ</b>
+          <p>«Настройки печати» — шрифт и&nbsp;линейка проекта. «Настройки» — язык, тема, освещение и&nbsp;звук.</p>
         </div>
       </div>
-      <p style="margin-top: 14px; font-size: 12px">В&nbsp;репозитории нет настроенного сервера и&nbsp;чужих адресов: по&nbsp;умолчанию всё хранится локально, синхронизация включается только после ввода адреса и&nbsp;кода своего сервера.</p>
-    </div>
-  </section>
-
-  <!-- 9. Мультипользовательский режим -->
-  <section class="slide" data-title="Пользователи">
-    <div class="slide-inner">
-      <div class="kicker">08 · Несколько пользователей</div>
-      <h2>Один сервер — у каждого свои проекты</h2>
-      <div class="admin-layout">
-        <div>
-          <div class="card hi" style="margin-bottom: 10px">
-            <span class="num">ИЗОЛЯЦИЯ</span>
-            <h3>У каждого свой код и своя папка</h3>
-            <p>Основной пользователь работает по&nbsp;старому коду. Новым выдаётся личный код <span class="code-inline">XXXX-XXXX</span> и&nbsp;отдельный файл <strong>data/users/&lt;id&gt;/projects.json</strong>. Чужие проекты не&nbsp;видны и&nbsp;не&nbsp;смешиваются.</p>
-          </div>
-          <div class="card">
-            <span class="num">АДМИН-API</span>
-            <h3>Управление по ключу администратора</h3>
-            <p>Включается переменной <strong>MASHINKA_ADMIN_TOKEN</strong>. Запросы идут с&nbsp;заголовком <strong>X-Mashinka-Admin</strong>: создать пользователя и&nbsp;получить код, посмотреть статус сервера и&nbsp;синхронизации, удалить пользователя с&nbsp;подтверждением.</p>
-          </div>
+      <div class="grid cols-3" style="margin-top: 18px">
+        <div class="card">
+          <span class="num">ПОДСКАЗКА</span>
+          <h3>Портрет и альбом</h3>
+          <p>На&nbsp;телефоне и&nbsp;планшете панель листов в&nbsp;портрете становится горизонтальной и&nbsp;сворачивается вверх.</p>
         </div>
-        <div class="endpoint-panel" aria-label="Админ-API сервера">
-          <div class="ep-head">SERVER.JS · ADMIN API · X-MASHINKA-ADMIN</div>
-          <div class="ep"><b>POST</b> <code>/api/admin/users</code><span>создать пользователя по имени, вернуть личный код XXXX-XXXX</span></div>
-          <div class="ep"><b>GET</b> <code>/api/admin/status</code><span>аптайм, пользователи, проекты, память, время сервера</span></div>
-          <div class="ep"><b>GET</b> <code>/api/admin/sync-status</code><span>проекты и последняя синхронизация по каждому пользователю</span></div>
-          <div class="ep"><b>GET</b> <code>/api/admin/users</code><span>список пользователей без кодов доступа</span></div>
-          <div class="ep"><b>DELETE</b> <code>/api/admin/users/&lt;id&gt;?confirm=1</code><span>удалить пользователя вместе с его проектами</span></div>
+        <div class="card">
+          <span class="num">ПОДСКАЗКА</span>
+          <h3>Стикеры на полях</h3>
+          <p>Перетащите стикер из&nbsp;палитры на&nbsp;поле слева от&nbsp;строки — пометки сохранятся в&nbsp;проекте и&nbsp;в&nbsp;PDF.</p>
+        </div>
+        <div class="card">
+          <span class="num">ПОДСКАЗКА</span>
+          <h3>Тема и свет</h3>
+          <p>Тема меняет всё приложение целиком, а&nbsp;симуляция освещения добавляет настроение — от&nbsp;дневного света до&nbsp;ночника.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 10. Приватность -->
-  <section class="slide" data-title="Приватность">
-    <div class="slide-inner">
-      <div class="kicker">09 · Приватность и безопасность</div>
-      <h2>Ваши тексты — только у вас</h2>
-      <div class="grid cols-2">
-        <div class="card">
-          <span class="num">ЛОКАЛЬНО ПО УМОЛЧАНИЮ</span>
-          <h3>Нет сервера — нет утечки</h3>
-          <p>Без настроенной синхронизации проекты лежат только на&nbsp;устройстве: в&nbsp;localStorage браузера/WebView или в&nbsp;локальном сервере ПК-версии.</p>
-        </div>
-        <div class="card">
-          <span class="num">БЕЗ ТЕЛЕМЕТРИИ</span>
-          <h3>Никаких сторонних сервисов</h3>
-          <p>Приложение не&nbsp;отправляет аналитику и&nbsp;не&nbsp;обращается к&nbsp;чужим API. Данные уходят только на&nbsp;сервер, который вы указали сами.</p>
-        </div>
-        <div class="card">
-          <span class="num">СЕКРЕТЫ — В ОКРУЖЕНИИ</span>
-          <h3>Токены не в коде</h3>
-          <p>Код доступа и&nbsp;админ-ключ задаются переменными окружения на&nbsp;сервере. В&nbsp;репозитории нет ни&nbsp;адресов, ни&nbsp;ключей, ни&nbsp;пользовательских данных.</p>
-        </div>
-        <div class="card">
-          <span class="num">HTTPS</span>
-          <h3>Шифруйте канал</h3>
-          <p>Для доступа из интернета поставьте server.js за&nbsp;HTTPS-прокси (nginx/Caddy). Код передаётся в&nbsp;заголовке <strong>X-Mashinka-Token</strong>.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 11. Архитектура -->
-  <section class="slide" data-title="Архитектура">
-    <div class="slide-inner">
-      <div class="kicker">10 · Как устроено</div>
-      <h2>Простота как осознанный выбор</h2>
-      <div class="arch-grid">
-        <div>
-          <div class="arch-box"><b>app.js · интерфейс</b><span>Чистый JavaScript без фреймворков: вёрстка листов, шрифты, линейка, темы, свет, звук через WebAudio, PDF-генератор и&nbsp;клиент синхронизации.</span></div>
-          <div class="arch-arrow">↓</div>
-          <div class="arch-box"><b>server.js · Node.js без зависимостей</b><span>Статика, локальное хранилище, /api/sync, /api/admin/*, мультипользовательские папки и отдельные коды доступа.</span></div>
-          <div class="arch-arrow">↓</div>
-          <div class="arch-box"><b>desktop/ · Electron</b><span>Главный процесс поднимает локальный сервер на&nbsp;127.0.0.1 и&nbsp;открывает его в&nbsp;окне. Данные — в&nbsp;профиле пользователя.</span></div>
-          <div class="arch-arrow">↓</div>
-          <div class="arch-box"><b>android/ · WebView + Java</b><span>Мост AndroidBridge: нативный HTTP для синхронизации и&nbsp;сохранение PDF. Сборка aapt2 → javac → d8 → zipalign → apksigner.</span></div>
-        </div>
-        <div class="facts">
-          <div class="fact"><div class="big-stat">0</div><p>npm-зависимостей у сервера</p></div>
-          <div class="fact"><div class="big-stat">3</div><p>платформы: веб, ПК, Android</p></div>
-          <div class="fact"><div class="big-stat">5</div><p>шаблонов под разные тексты</p></div>
-          <div class="fact"><div class="big-stat">8</div><p>стикеров на полях</p></div>
-          <div class="fact"><div class="big-stat">A4</div><p>лист и печать в PDF</p></div>
-          <div class="fact"><div class="big-stat">RU/EN</div><p>два языка интерфейса</p></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 12. Финал -->
+  <!-- 10. Финал -->
   <section class="slide" data-title="Финал">
     <div class="slide-inner final">
       <div class="kicker" style="justify-content:center">Манускрипт · Модель П</div>
       <h1>Пишите.</h1>
       <p class="lead">Остальное — бумага, литеры и&nbsp;немного кода.</p>
       <a class="final-link" href="https://github.com/anteaterantibus-tech/Manuscript" target="_blank" rel="noopener">github.com/anteaterantibus-tech/Manuscript</a>
-      <p style="margin-top: 20px; font-size: 12px; color: var(--dim)">Исходники, APK и инструкции по сборке — в репозитории. Синхронизация — только со своим сервером.</p>
+      <p style="margin-top: 20px; font-size: 12px; color: var(--dim)">Исходники и APK — в репозитории. Синхронизация — только с вашим сервером.</p>
     </div>
   </section>
 </div>
@@ -966,7 +903,7 @@
 <div class="topbar">
   <div class="brandmark"><span class="bm-dot"></span>МАНУСКРИПТ · ПРЕЗЕНТАЦИЯ</div>
   <div class="top-right">
-    <span class="pagecount" id="pagecount">01 / 12</span>
+    <span class="pagecount" id="pagecount">01 / 10</span>
     <button class="icon-btn" id="fullscreenBtn" type="button" title="Во весь экран" aria-label="Во весь экран">⛶</button>
   </div>
 </div>
