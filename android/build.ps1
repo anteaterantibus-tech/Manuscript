@@ -24,6 +24,10 @@ if (Test-Path (Join-Path $web "spell")) {
     New-Item -ItemType Directory -Force -Path "$here\assets\www\spell" | Out-Null
     Copy-Item (Join-Path $web "spell\*") "$here\assets\www\spell" -Force
 }
+if (Test-Path (Join-Path $web "sounds")) {
+    New-Item -ItemType Directory -Force -Path "$here\assets\www\sounds" | Out-Null
+    Copy-Item (Join-Path $web "sounds\*") "$here\assets\www\sounds" -Force
+}
 
 # 2. Compile resources
 Write-Host "== aapt2 compile =="

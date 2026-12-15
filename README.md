@@ -35,6 +35,7 @@
 - **Клавиатура** — физическая и экранная; `Ctrl+Enter` — вытащить лист. В режиме эмуляции печатной машинки `Backspace` зачёркивает исправления, `Shift+Backspace` удаляет символ, `Ctrl+Backspace` — слово; колокольчик звенит при переходе на новую строку.
 - **Орфография** — встроенная офлайн-проверка русского и английского (словари Hunspell, `nspell`), подчёркивание ошибок и варианты замены по правому клику или тапу на слово; отключается в «Настройках печати».
 - **Обновления** — при запуске и по кнопке «Проверить обновления» в настройках приложение сверяет версию с последним релизом в GitHub Releases, сообщает о новой версии и предлагает скачать подходящий файл: установщик Windows, APK для Android или страницу релиза.
+- **Звуки** — настоящие записи (CC0, см. `sounds/LICENSES.md`): удары клавиш печатной машинки, возврат каретки, колокольчик, шелест бумаги при выборе листа и вылете листа, звук смятой и выброшенной бумаги при удалении листа.
 
 ## Структура репозитория
 
@@ -172,6 +173,7 @@ The builds contain no preconfigured server, tokens or user projects. The Windows
 - **Keyboard** — physical and on-screen; `Ctrl+Enter` pulls the sheet. In typewriter emulation mode `Backspace` strikes corrections through, `Shift+Backspace` deletes a character and `Ctrl+Backspace` deletes a word; the bell rings when moving to a new line.
 - **Spell check** — built-in offline Russian and English checking (Hunspell dictionaries, `nspell`), underlines mistakes and offers replacements on right-click or tap; can be disabled in Print settings.
 - **Updates** — on startup and via the “Check for updates” button in settings, the app compares its version with the latest GitHub Release, reports a new version and offers the matching download: Windows installer, Android APK or the release page.
+- **Sounds** — real recordings (CC0, see `sounds/LICENSES.md`): typewriter key strikes, carriage return, margin bell, paper rustle when picking or ejecting a sheet, and crumpling/throwing paper when deleting a sheet.
 
 ### Repository layout
 

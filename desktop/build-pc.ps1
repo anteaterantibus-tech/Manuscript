@@ -13,6 +13,10 @@ if (Test-Path (Join-Path $web "spell")) {
     if (Test-Path (Join-Path $here "spell")) { Remove-Item -Recurse -Force (Join-Path $here "spell") }
     Copy-Item (Join-Path $web "spell") (Join-Path $here "spell") -Recurse -Force
 }
+if (Test-Path (Join-Path $web "sounds")) {
+    if (Test-Path (Join-Path $here "sounds")) { Remove-Item -Recurse -Force (Join-Path $here "sounds") }
+    Copy-Item (Join-Path $web "sounds") (Join-Path $here "sounds") -Recurse -Force
+}
 
 Push-Location $here
 & npx electron-packager . Manuscript --platform=win32 --arch=x64 --out=dist --overwrite `

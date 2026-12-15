@@ -30,6 +30,7 @@
       "fonts.css",
       "fonts/**/*",
       "spell/**/*",
+      "sounds/**/*",
       "icon.ico",
       "package.json"
     ],

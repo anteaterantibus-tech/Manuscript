@@ -2,6 +2,7 @@
 node_modules/
 desktop/node_modules/
 desktop/dist/
+desktop/sounds/
 desktop/.package-lock.json
 android/build/
 android/assets/

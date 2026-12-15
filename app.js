@@ -1789,7 +1789,7 @@ let dlgTemplate = 'free';
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(pos, pos);
     ensureAudio();
-    playClick(0.55, 1.25);
+    playPaperRustle(0.85, 0.3);
     render({ noAnim: true, silent: true });
   }
 
@@ -1891,6 +1891,8 @@ let dlgTemplate = 'free';
     const removeStart = first.start;
     const removeEnd = (nextLine < lines.length) ? lines[nextLine].start : ta.value.length;
     if (removeEnd <= removeStart) return;
+    ensureAudio();
+    playSheetDelete();
 
     const oldText = ta.value;
     const cur = ta.selectionStart == null ? oldText.length : ta.selectionStart;
@@ -2496,124 +2498,133 @@ let dlgTemplate = 'free';
   }
 
   /* ============================================================
-     ЗВУК (WebAudio, без файлов)
+     ЗВУК (реальные записи CC0, см. sounds/LICENSES.md)
      ============================================================ */
 
-  let actx = null;
-  let noiseBuf = null;
+  const SOUND_KEYS = [
+    'sounds/key_1.wav', 'sounds/key_2.wav', 'sounds/key_3.wav', 'sounds/key_4.wav',
+    'sounds/key_5.wav', 'sounds/key_6.wav', 'sounds/key_7.wav',
+  ];
+  const SOUND_LIB = {
+    carriage: 'sounds/carriage_return.wav',
+    bell: 'sounds/bell.wav',
+    paperPick: 'sounds/paper_pick.wav',
+    paperSlide: 'sounds/paper_slide.wav',
+    sheetDelete: 'sounds/sheet_delete.wav',
+  };
+  const soundBank = {};
+  let soundsPreloaded = false;
+  let lastKeyIdx = -1;
+
+  function preloadSounds() {
+    if (soundsPreloaded) return;
+    soundsPreloaded = true;
+    const urls = SOUND_KEYS.concat(Object.keys(SOUND_LIB).map((k) => SOUND_LIB[k]));
+    urls.forEach((url, idx) => {
+      if (soundBank[url]) return;
+      const isKey = idx < SOUND_KEYS.length;
+      const voices = [];
+      const voicesCount = isKey ? 3 : 2;
+      for (let i = 0; i < voicesCount; i++) {
+        const a = new Audio();
+        a.preload = 'auto';
+        a.src = url;
+        try { a.load(); } catch (e) {}
+        voices.push(a);
+      }
+      soundBank[url] = { voices, next: 0 };
+    });
+  }
 
   function ensureAudio() {
-    if (!actx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      actx = new AC();
-      const len = Math.floor(actx.sampleRate * 0.6);
-      noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
-      const d = noiseBuf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    }
-    if (actx.state === 'suspended') actx.resume();
-    return actx;
+    preloadSounds();
+    return true;
   }
 
-  // Удар литеры
+  function playSoundFile(url, volume = 1, rate = 1, delayMs = 0) {
+    if (!soundOn || !url) return;
+    preloadSounds();
+    const start = () => {
+      if (!soundOn) return;
+      const bank = soundBank[url];
+      if (!bank) return;
+      const a = bank.voices[bank.next++ % bank.voices.length];
+      try {
+        a.pause();
+        a.currentTime = 0;
+        a.volume = Math.max(0, Math.min(1, volume));
+        a.playbackRate = Math.max(0.5, Math.min(2, rate));
+        const p = a.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) {}
+    };
+    if (delayMs > 0) setTimeout(start, delayMs);
+    else start();
+  }
+
+  function pickKeySample() {
+    let idx = Math.floor(Math.random() * SOUND_KEYS.length);
+    if (SOUND_KEYS.length > 1 && idx === lastKeyIdx) {
+      idx = (idx + 1 + Math.floor(Math.random() * (SOUND_KEYS.length - 1))) % SOUND_KEYS.length;
+    }
+    lastKeyIdx = idx;
+    return SOUND_KEYS[idx];
+  }
+
+  // Удар клавиши: настоящие записи клавиш печатной машинки
+  function playTypeKey(kind = 'char', vol = 1) {
+    if (!soundOn) return;
+    const v = Math.max(0.15, Number(vol) || 1);
+    if (kind === 'space') {
+      // Пробел — реальный удар, чуть тяжелее и ниже
+      playSoundFile('sounds/key_5.wav', Math.min(1, 0.78 * v), 0.9 + Math.random() * 0.05);
+    } else if (kind === 'delete' || kind === 'backspace') {
+      playSoundFile(pickKeySample(), Math.min(1, 0.52 * v), 0.93 + Math.random() * 0.05);
+    } else if (kind === 'enter') {
+      playLineFeed();
+    } else {
+      playSoundFile(pickKeySample(), Math.min(1, 0.72 * v), 0.97 + Math.random() * 0.06);
+    }
+  }
+
+  // Простой UI-щелчок (стикеры, таймер, переключатели) — тихая запись клавиши
   function playClick(vol = 1, pitch = 1, delay = 0) {
     if (!soundOn) return;
-    const ac = ensureAudio();
-    if (!ac) return;
-    const t = ac.currentTime + delay;
-
-    const src = ac.createBufferSource();
-    src.buffer = noiseBuf;
-    const bp = ac.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = (1900 + Math.random() * 1100) * pitch;
-    bp.Q.value = 1.1;
-    const hp = ac.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 600;
-    const g = ac.createGain();
-    const dur = 0.042 + Math.random() * 0.016;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.55 * vol, t + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp);
-    bp.connect(hp);
-    hp.connect(g);
-    g.connect(ac.destination);
-    src.start(t, Math.random() * 0.05, dur + 0.02);
-
-    const o = ac.createOscillator();
-    o.type = 'triangle';
-    const f0 = (150 + Math.random() * 40) * pitch;
-    o.frequency.setValueAtTime(f0, t);
-    o.frequency.exponentialRampToValueAtTime(f0 * 0.45, t + 0.04);
-    const g2 = ac.createGain();
-    g2.gain.setValueAtTime(0.28 * vol, t);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
-    o.connect(g2);
-    g2.connect(ac.destination);
-    o.start(t);
-    o.stop(t + 0.07);
+    const delayMs = Math.max(0, Number(delay) || 0) * 1000;
+    const rate = Math.max(0.65, Math.min(1.35, Number(pitch) || 1));
+    playSoundFile('sounds/key_4.wav', Math.min(1, 0.32 * vol), rate, delayMs);
   }
 
-  // Перевод строки (трещотка каретки)
+  // Перевод строки / возврат каретки — настоящая запись механизма машинки
   function playLineFeed() {
     if (!soundOn) return;
-    playClick(0.5, 0.72, 0.01);
-    playClick(0.42, 0.62, 0.065);
-    playClick(0.38, 0.55, 0.12);
+    playSoundFile(SOUND_LIB.carriage, 0.58, 1.0);
   }
 
-  // Колокольчик
+  // Колокольчик — настоящая запись звонка печатной машинки
   function playBell(vol = 1) {
     if (!soundOn) return;
-    const ac = ensureAudio();
-    if (!ac) return;
-    const t = ac.currentTime;
-    const partials = [[2093, 0.16], [3136, 0.07], [4186, 0.035]];
-    for (const [f, a] of partials) {
-      const o = ac.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = f;
-      const g = ac.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(a * vol, t + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-      o.connect(g);
-      g.connect(ac.destination);
-      o.start(t);
-      o.stop(t + 1.0);
-    }
+    playSoundFile(SOUND_LIB.bell, Math.min(1, 0.62 * (Number(vol) || 1)), 1.0);
   }
 
-  // Лист вылетает из машинки
+  // Шелест бумаги: paperPick — выбор листа, paperSlide — лист вылетает из машинки
+  function playPaperRustle(vol = 1, dur = 0, slide = false) {
+    if (!soundOn) return;
+    const url = slide ? SOUND_LIB.paperSlide : SOUND_LIB.paperPick;
+    const v = Math.max(0.2, Math.min(1.5, Number(vol) || 1));
+    playSoundFile(url, Math.min(1, (slide ? 0.62 : 0.72) * v), 1.0);
+  }
+
+  // Лист вылетает из машинки — только бумага, без колокольчика
   function playSheetOut() {
     if (!soundOn) return;
-    const ac = ensureAudio();
-    if (!ac) return;
-    const t = ac.currentTime;
-    const src = ac.createBufferSource();
-    src.buffer = noiseBuf;
-    // никаких loop: берём одноразовый кусок шума и жёстко ограничиваем длительность
-    const bp = ac.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 0.9;
-    bp.frequency.setValueAtTime(2600, t);
-    bp.frequency.exponentialRampToValueAtTime(500, t + 0.38);
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.22, t + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(ac.destination);
-    src.start(t, 0, 0.42);
-    src.stop(t + 0.44);
-    src.onended = () => {
-      try { src.disconnect(); bp.disconnect(); g.disconnect(); } catch (e) {}
-    };
-    playBell(0.8);
+    playPaperRustle(0.95, 0.5, true);
+  }
+
+  // Удаление листа — смятая и выброшенная бумага
+  function playSheetDelete() {
+    if (!soundOn) return;
+    playSoundFile(SOUND_LIB.sheetDelete, 0.74, 1.0);
   }
 
   /* ============================================================
@@ -2646,8 +2657,12 @@ let dlgTemplate = 'free';
 
     if (playSound) {
       ensureAudio();
-      if (inserted) playClick(0.88, 1);
-      else playClick(0.6, 0.68);
+      if (inserted) {
+        const insText = nv.slice(insFrom, insTo);
+        playTypeKey(insText === ' ' ? 'space' : 'char', 0.9);
+      } else {
+        playTypeKey('delete', 0.85);
+      }
       jiggle();
     }
 
@@ -2763,7 +2778,7 @@ let dlgTemplate = 'free';
       ta.focus({ preventScroll: true });
       ta.setSelectionRange(text.length, text.length);
       ensureAudio();
-      playClick(0.5, 0.9);
+      playPaperRustle(0.6, 0.25);
       render({ noAnim: true, silent: true });
       return;
     }
@@ -2837,7 +2852,7 @@ let dlgTemplate = 'free';
       e.preventDefault();
       lastShiftBackspaceAt = performance.now();
       ensureAudio();
-      playClick(0.68, 0.7);
+      playTypeKey('delete', 0.9);
       lastKeyClick = performance.now();
       jiggle();
       deleteBackwardReal(false);
@@ -2846,7 +2861,7 @@ let dlgTemplate = 'free';
     if (e.key === 'Backspace' && (e.ctrlKey || e.metaKey) && !e.altKey) {
       e.preventDefault();
       ensureAudio();
-      playClick(0.68, 0.7);
+      playTypeKey('delete', 0.9);
       lastKeyClick = performance.now();
       jiggle();
       deleteBackwardReal(true);
@@ -2865,14 +2880,14 @@ let dlgTemplate = 'free';
       ta.focus({ preventScroll: true });
       if (printable) {
         ensureAudio();
-        playClick(e.key === ' ' ? 1.08 : 0.9, e.key === ' ' ? 1.18 : 1);
+        playTypeKey(e.key === ' ' ? 'space' : 'char', e.key === ' ' ? 1 : 0.9);
         lastKeyClick = performance.now();
         jiggle();
         ta.setRangeText(e.key, ta.selectionStart, ta.selectionEnd, 'end');
         processChange(false);
       } else if (e.key === 'Backspace') {
         ensureAudio();
-        playClick(0.68, 0.7);
+        playTypeKey('delete', 0.9);
         lastKeyClick = performance.now();
         jiggle();
         if (fontCfg.rough && strikeAtCaret()) return;
@@ -2893,7 +2908,7 @@ let dlgTemplate = 'free';
 
     if (e.key === 'Backspace') {
       ensureAudio();
-      playClick(0.68, 0.7);
+      playTypeKey('delete', 0.9);
       lastKeyClick = performance.now();
       jiggle();
       if (fontCfg.rough && !e.shiftKey && strikeAtCaret()) {
@@ -2906,7 +2921,7 @@ let dlgTemplate = 'free';
       jiggle();
     } else if (e.key.length === 1) {
       ensureAudio();
-      playClick(e.key === ' ' ? 1.08 : 0.9, e.key === ' ' ? 1.18 : 1);
+      playTypeKey(e.key === ' ' ? 'space' : 'char', e.key === ' ' ? 1 : 0.9);
       lastKeyClick = performance.now();
       jiggle();
     }
@@ -2930,7 +2945,7 @@ let dlgTemplate = 'free';
     if (ae && ae !== ta && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && (ae.type === 'text' || ae.type === 'search' || ae.type === 'number')))) return;
     lastShiftBackspaceAt = performance.now();
     ensureAudio();
-    playClick(0.68, 0.7);
+    playTypeKey('delete', 0.9);
     lastKeyClick = performance.now();
     jiggle();
     deleteBackwardReal(false);
@@ -2944,7 +2959,7 @@ let dlgTemplate = 'free';
     if (strikeAtCaret()) {
       e.preventDefault();
       ensureAudio();
-      playClick(0.68, 0.7);
+      playTypeKey('delete', 0.9);
       lastKeyClick = performance.now();
       jiggle();
     }
@@ -4317,7 +4332,7 @@ let dlgTemplate = 'free';
     saveSoundOn();
     scheduleAppSettingsSave();
     updateSoundUi();
-    if (soundOn) { ensureAudio(); playClick(0.85, 1); }
+    if (soundOn) { ensureAudio(); playTypeKey('char', 0.9); }
   });
 
   /* ============================================================
@@ -4749,6 +4764,7 @@ let dlgTemplate = 'free';
 
   // Старт
   async function initApp() {
+    preloadSounds();
     await loadServerSettings();
     applyTheme(themeId);
     applyStaticTranslations();
