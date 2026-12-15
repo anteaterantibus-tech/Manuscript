@@ -511,17 +511,31 @@
   .progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--red)); transition: width .3s ease; }
 
   @media (max-width: 900px) {
+    .slide { padding-bottom: 88px; }
     .title-slide { grid-template-columns: 1fr; }
     .title-slide h1 { white-space: normal; font-size: clamp(44px, 11vw, 84px); }
     .paper-stage { display: none; }
-    .grid.cols-4, .grid.cols-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid.cols-3, .grid.cols-4, .grid.cols-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tpl-grid, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lighting-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .platforms { grid-template-columns: 1fr; }
     .sync-diagram { grid-template-columns: 1fr; }
     .sync-arrow { transform: rotate(90deg); padding: 2px 0; }
     .step-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .admin-layout, .arch-grid { grid-template-columns: 1fr; }
     .hint { display: none; }
+  }
+
+  @media (max-width: 560px) {
+    .slide { padding-left: 16px; padding-right: 16px; padding-bottom: 84px; }
+    h2 { font-size: clamp(26px, 7.4vw, 40px); }
+    .title-slide h1 { font-size: clamp(42px, 12vw, 62px); }
+    .topbar { padding-left: 16px; padding-right: 16px; }
+    .brandmark { font-size: 10px; letter-spacing: 0.08em; }
+    .bottom-nav { padding-left: 12px; padding-right: 12px; }
+    .dots { gap: 5px; max-width: 52vw; }
+    .dotbtn { width: 7px; height: 7px; }
+    .final-link { max-width: 100%; flex-wrap: wrap; justify-content: center; text-align: center; padding: 12px 14px; font-size: 11.5px; }
   }
 
   @media (max-height: 620px) {
