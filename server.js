@@ -14,8 +14,10 @@
  *
  * Telegram-бот (необязательно):
  *   TELEGRAM_BOT_TOKEN=<токен от @BotFather>
- *   MASHINKA_SYNC_URL=https://sync.example.com — адрес, который бот показывает пользователям
- *   TELEGRAM_ALLOWED_IDS=123456789,987654321 — кому можно выдавать коды (пусто — всем)
+ *   MASHINKA_SYNC_URL=https://sync.example.com — адрес, который бот показывает владельцу
+ *   TELEGRAM_ADMIN_IDS=123456789 — Telegram ID владельца (через запятую): бот приватный,
+ *     владелец в меню /admin смотрит статус сервера и синхронизации, добавляет и удаляет
+ *     пользователей и сам передаёт им коды
  *
  * Открыть в браузере: http://127.0.0.1:4123/
  */
@@ -35,6 +37,8 @@ const ADMIN_TOKEN = String(process.env.MASHINKA_ADMIN_TOKEN || '').trim();
 const PORT = Number(process.env.PORT || process.env.MASHINKA_PORT) || 4123;
 const HOST = process.env.MASHINKA_HOST || '0.0.0.0';
 const MAX_BODY = 40 * 1024 * 1024;
+const SERVER_STARTED_AT = Date.now();
+const syncActivity = new Map(); // id пользователя (или 'legacy') -> время последней синхронизации
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -177,6 +181,60 @@ function createUser(info) {
 
 function publicUser(u) {
   return { id: u.id, token: u.token, name: u.name || '', createdAt: u.createdAt || 0 };
+}
+
+function deleteUser(id) {
+  const users = readUsers();
+  const idx = users.findIndex((u) => u.id === id);
+  if (idx === -1) return false;
+  const user = users[idx];
+  users.splice(idx, 1);
+  writeUsers(users);
+  try { fs.rmSync(path.join(USERS_DIR, user.id), { recursive: true, force: true }); } catch (e) {}
+  syncActivity.delete(user.id);
+  return true;
+}
+
+function stateSummary(file, key) {
+  const st = readState(file);
+  let lastModifiedAt = 0;
+  try { lastModifiedAt = Math.round(fs.statSync(file).mtimeMs); } catch (e) {}
+  return {
+    projects: st.projects.length,
+    deleted: Object.keys(st.deleted).length,
+    lastModifiedAt,
+    lastSyncAt: syncActivity.get(key) || 0,
+  };
+}
+
+function syncStatusReport() {
+  const users = readUsers().map((u) => {
+    const s = stateSummary(userDataFile(u.id), u.id);
+    return {
+      id: u.id,
+      name: u.name || '',
+      telegramId: u.telegramId || null,
+      createdAt: u.createdAt || 0,
+      projects: s.projects,
+      deleted: s.deleted,
+      lastModifiedAt: s.lastModifiedAt,
+      lastSyncAt: s.lastSyncAt,
+    };
+  });
+  const legacy = stateSummary(DATA_FILE, 'legacy');
+  const totalProjects = legacy.projects + users.reduce((n, u) => n + u.projects, 0);
+  const totalDeleted = legacy.deleted + users.reduce((n, u) => n + u.deleted, 0);
+  return {
+    ok: true,
+    serverTime: Date.now(),
+    legacy: legacy,
+    users: users,
+    totals: {
+      users: users.length,
+      projects: totalProjects,
+      deleted: totalDeleted,
+    },
+  };
 }
 
 /* ============================================================
@@ -346,6 +404,35 @@ const server = http.createServer((req, res) => {
 
   /* ---------- админ-API для выдачи кодов новым пользователям ---------- */
 
+  if (u.pathname === '/api/admin/status') {
+    if (!isAdmin(req)) { sendJson(res, 401, { ok: false, error: 'admin unauthorized' }); return; }
+    if (req.method !== 'GET') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return; }
+    const report = syncStatusReport();
+    sendJson(res, 200, {
+      ok: true,
+      service: 'typewriter',
+      version: '1.2',
+      startedAt: SERVER_STARTED_AT,
+      serverTime: Date.now(),
+      uptimeSec: Math.round(process.uptime()),
+      multiUser: !!ADMIN_TOKEN,
+      botRunning: !!process.env.TELEGRAM_BOT_TOKEN,
+      node: process.version,
+      users: report.totals.users,
+      projects: report.totals.projects,
+      deleted: report.totals.deleted,
+      memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+    });
+    return;
+  }
+
+  if (u.pathname === '/api/admin/sync-status') {
+    if (!isAdmin(req)) { sendJson(res, 401, { ok: false, error: 'admin unauthorized' }); return; }
+    if (req.method !== 'GET') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return; }
+    sendJson(res, 200, syncStatusReport());
+    return;
+  }
+
   if (u.pathname === '/api/admin/users') {
     if (!isAdmin(req)) { sendJson(res, 401, { ok: false, error: 'admin unauthorized' }); return; }
     if (req.method === 'GET') {
@@ -374,6 +461,20 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (u.pathname.startsWith('/api/admin/users/')) {
+    if (!isAdmin(req)) { sendJson(res, 401, { ok: false, error: 'admin unauthorized' }); return; }
+    if (req.method !== 'DELETE') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return; }
+    if (u.searchParams.get('confirm') !== '1') {
+      sendJson(res, 400, { ok: false, error: 'confirmation required (?confirm=1)' });
+      return;
+    }
+    const id = decodeURIComponent(u.pathname.slice('/api/admin/users/'.length));
+    if (!id) { sendJson(res, 400, { ok: false, error: 'user id required' }); return; }
+    if (!deleteUser(id)) { sendJson(res, 404, { ok: false, error: 'user not found' }); return; }
+    sendJson(res, 200, { ok: true, deleted: id });
+    return;
+  }
+
   if (u.pathname === '/api/sync') {
     const target = resolveSyncTarget(req, u);
     if (!target) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return; }
@@ -395,6 +496,7 @@ const server = http.createServer((req, res) => {
           const before = JSON.stringify(current);
           const after = JSON.stringify(merged);
           if (before !== after) writeState(merged, target.file);
+          syncActivity.set(target.kind === 'user' ? target.user.id : 'legacy', Date.now());
           sendJson(res, 200, merged);
         } catch (e) {
           sendJson(res, 500, { ok: false, error: String(e.message || e) });
@@ -478,7 +580,7 @@ server.listen(PORT, HOST, () => {
           adminUrl: 'http://127.0.0.1:' + PORT,
           adminToken: ADMIN_TOKEN,
           syncUrl: process.env.MASHINKA_SYNC_URL || '',
-          allowedIds: process.env.TELEGRAM_ALLOWED_IDS || '',
+          adminIds: process.env.TELEGRAM_ADMIN_IDS || '',
         });
         console.log('Telegram-бот запущен');
       } catch (e) {
@@ -488,4 +590,4 @@ server.listen(PORT, HOST, () => {
   }
 });
 
-module.exports = { server, mergeStates, readState, writeState, createUser, readUsers };
+module.exports = { server, mergeStates, readState, writeState, createUser, deleteUser, readUsers, syncStatusReport };
