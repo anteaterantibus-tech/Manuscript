@@ -339,8 +339,12 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
 }
 
 .key-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   padding: 12px 10px;
+  line-height: 1;
   border: 0;
   border-radius: 8px;
   background: linear-gradient(180deg, var(--key-1) 0%, var(--key-2) 100%);
@@ -541,6 +545,25 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
   background: rgba(226, 168, 70, 0.42);
   border-radius: 2px;
   box-shadow: 0 0 0 1px rgba(226, 168, 70, 0.25);
+}
+
+/* зачёркивание исправлений в режиме эмуляции печатной машинки */
+.ch.struck {
+  position: relative;
+}
+
+.ch.struck::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: 51%;
+  height: 1.6px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.84;
+  transform: rotate(-1.6deg);
+  pointer-events: none;
 }
 
 .ch.fresh {
@@ -801,10 +824,15 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
 
 .pull-lever {
   position: absolute;
-  right: 26px;
+  right: calc(5% + 58px);
   top: 50%;
   transform: translateY(-50%);
-  padding: 11px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  line-height: 1;
   border: 0;
   border-radius: 8px;
   background: linear-gradient(180deg, var(--lever-1) 0%, var(--lever-2) 100%);
@@ -1001,6 +1029,7 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
 @media (max-width: 980px) {
   .time-widget { display: none; }
   .timer-panel { display: none !important; }
+  .tw-brand, .tw-hints { display: none; }
 }
 
 /* ============ ВЕРХНИЕ КНОПКИ И ПАНЕЛЬ НАСТРОЕК ============ */
@@ -1019,14 +1048,14 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
 .project-label {
   font-family: "Courier New", Courier, monospace;
   font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.06em;
+  font-size: 15px;
+  letter-spacing: 0.03em;
   color: var(--app-text);
-  opacity: 0.86;
+  opacity: 0.92;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 250px;
+  max-width: 340px;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
@@ -1387,7 +1416,8 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
 
 .hub-new.key-btn {
   width: auto;
-  padding: 13px 22px;
+  height: 40px;
+  padding: 2px 22px 0;
   font-size: 12.5px;
 }
 

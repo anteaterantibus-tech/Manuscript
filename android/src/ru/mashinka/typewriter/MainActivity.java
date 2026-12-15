@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.content.SharedPreferences;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -46,6 +47,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private final Map<String, String> bridgeResponses = new ConcurrentHashMap<>();
+    private SharedPreferences prefs;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -53,6 +55,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        prefs = getSharedPreferences("mashinka_prefs", MODE_PRIVATE);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
@@ -191,6 +194,24 @@ public class MainActivity extends Activity {
             if (v == null) return "";
             bridgeResponses.remove(id);
             return v;
+        }
+
+        @JavascriptInterface
+        public String getPref(final String key, final String def) {
+            try {
+                String v = prefs.getString(key, null);
+                return v == null ? def : v;
+            } catch (Exception e) {
+                return def;
+            }
+        }
+
+        @JavascriptInterface
+        public void setPref(final String key, final String value) {
+            try {
+                prefs.edit().putString(key, value).apply();
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface

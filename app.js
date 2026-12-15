@@ -35,6 +35,27 @@
     };
   }
 
+  // Настройки приложения: в браузере/ПК — localStorage, в Android-приложении
+  // дополнительно дублируем в SharedPreferences через мост (не сбрасываются при перезапуске/обновлении).
+  function storeGet(key) {
+    try {
+      if (window.AndroidBridge && typeof AndroidBridge.getPref === 'function') {
+        const v = AndroidBridge.getPref(key, null);
+        if (v !== null && v !== undefined && v !== '') return String(v);
+      }
+    } catch (e) {}
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function storeSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) {}
+    try {
+      if (window.AndroidBridge && typeof AndroidBridge.setPref === 'function') {
+        AndroidBridge.setPref(key, String(value));
+      }
+    } catch (e) {}
+  }
+
   const BASE_COLS = 52;
   const A4_RATIO = 297 / 210; // высота / ширина листа A4 (портрет, 1 : 1.414)
 
@@ -60,7 +81,7 @@
   const railToggleEl = $('railToggle');
   const RAIL_COLLAPSED_KEY = 'typewriter.railCollapsed.v1';
   let railCollapsed = false;
-  try { railCollapsed = localStorage.getItem(RAIL_COLLAPSED_KEY) === '1'; } catch (e) {}
+  try { railCollapsed = storeGet(RAIL_COLLAPSED_KEY) === '1'; } catch (e) {}
 
   function applyRailCollapsed() {
     document.body.classList.toggle('rail-collapsed', railCollapsed);
@@ -76,7 +97,7 @@
   function setRailCollapsed(next) {
     if (railCollapsed === next) return;
     railCollapsed = next;
-    try { localStorage.setItem(RAIL_COLLAPSED_KEY, railCollapsed ? '1' : '0'); } catch (e) {}
+    storeSet(RAIL_COLLAPSED_KEY, railCollapsed ? '1' : '0');
     applyRailCollapsed();
     requestAnimationFrame(() => resize());
   }
@@ -239,6 +260,65 @@
     if (activeProject.id) scheduleSave();
   }
 
+  /* ---------- зачёркивание исправлений (режим эмуляции печатной машинки) ---------- */
+
+  let strikeRanges = [];
+
+  function mergeStrikeRanges(ranges) {
+    const list = (ranges || []).filter((r) => Array.isArray(r) && r.length >= 2)
+      .map((r) => [Math.max(0, Math.floor(Number(r[0]) || 0)), Math.max(0, Math.floor(Number(r[1]) || 0))])
+      .filter((r) => r[1] > r[0])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const out = [];
+    for (const r of list) {
+      if (out.length && r[0] <= out[out.length - 1][1]) {
+        out[out.length - 1][1] = Math.max(out[out.length - 1][1], r[1]);
+      } else {
+        out.push([r[0], r[1]]);
+      }
+    }
+    return out;
+  }
+
+  function sanitizeStrikes(raw) {
+    return Array.isArray(raw) ? mergeStrikeRanges(raw) : [];
+  }
+
+  function isStruck(idx) {
+    for (let i = 0; i < strikeRanges.length; i++) {
+      const r = strikeRanges[i];
+      if (idx < r[0]) return false;
+      if (idx < r[1]) return true;
+    }
+    return false;
+  }
+
+  function adjustStrikesForChange(ovStart, ovEnd, newLen) {
+    if (!strikeRanges.length) return;
+    const delta = newLen - (ovEnd - ovStart);
+    const out = [];
+    for (const [a, b] of strikeRanges) {
+      if (a < ovStart) out.push([a, Math.min(b, ovStart)]);
+      if (b > ovEnd) out.push([Math.max(a, ovEnd) + delta, b + delta]);
+    }
+    strikeRanges = mergeStrikeRanges(out);
+  }
+
+  function loadProjectStrikes(p) {
+    strikeRanges = sanitizeStrikes(p && p.strikes);
+  }
+
+  function persistProjectStrikes() {
+    if (!activeProject) return;
+    activeProject.strikes = strikeRanges.map((r) => [r[0], r[1]]);
+    activeProject.updatedAt = Date.now();
+    scheduleSave();
+  }
+
+  function addStrikeRange(from, to) {
+    strikeRanges = mergeStrikeRanges(strikeRanges.concat([[from, to]]));
+  }
+
   function fontStack() {
     return FONT_CHOICES[fontCfg.family] || FONT_CHOICES.courier;
   }
@@ -303,7 +383,7 @@
   const SOUND_KEY = 'typewriter.sound.v1';
   function loadSoundOn() {
     try {
-      const v = localStorage.getItem(SOUND_KEY);
+      const v = storeGet(SOUND_KEY);
       if (v === '0') return false;
       if (v === '1') return true;
     } catch (e) {}
@@ -311,7 +391,7 @@
   }
   let soundOn = loadSoundOn();
   function saveSoundOn() {
-    try { localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); } catch (e) {}
+    storeSet(SOUND_KEY, soundOn ? '1' : '0');
   }
 
   /* ---------- проекты ---------- */
@@ -469,7 +549,7 @@
   const THEME_KEY = 'typewriter.theme.v1';
   function loadTheme() {
     try {
-      const id = localStorage.getItem(THEME_KEY);
+      const id = storeGet(THEME_KEY);
       if (id && THEMES[id]) return id;
     } catch (e) {}
     return 'wood';
@@ -498,7 +578,7 @@
   const LANG_KEY = 'typewriter.lang.v1';
   function loadLang() {
     try {
-      const l = localStorage.getItem(LANG_KEY);
+      const l = storeGet(LANG_KEY);
       if (l === 'en' || l === 'ru') return l;
     } catch (e) {}
     return 'ru';
@@ -628,7 +708,8 @@
     'Обычное': 'Regular',
     'Жирное': 'Bold',
     'Чернила': 'Ink',
-    'Неровность печати (дрожание литер)': 'Rough print (shaky letters)',
+    'Неровность печати (дрожание литер)': 'Typewriter emulation mode',
+    'Режим эмуляции печатной машинки': 'Typewriter emulation mode',
     'Сбросить шрифт': 'Reset font',
     'Шрифт и линейка сохраняются в каждом проекте отдельно.': 'Font and ruler settings are saved per project.',
     'Шаблон задаётся при создании проекта и не меняется.': 'The template is chosen when creating the project and cannot be changed.',
@@ -787,7 +868,7 @@
 
   function loadLightCfg() {
     try {
-      const raw = JSON.parse(localStorage.getItem(LIGHT_KEY) || 'null');
+      const raw = JSON.parse(storeGet(LIGHT_KEY) || 'null');
       if (raw && typeof raw === 'object') {
         const mode = ['off', 'day', 'lamp', 'night'].includes(raw.mode) ? raw.mode : 'off';
         let intensity = Number(raw.intensity);
@@ -800,7 +881,7 @@
   }
   let lightCfg = loadLightCfg();
   function saveLightCfg() {
-    try { localStorage.setItem(LIGHT_KEY, JSON.stringify(lightCfg)); } catch (e) {}
+    storeSet(LIGHT_KEY, JSON.stringify(lightCfg));
   }
 
   let projects = [];
@@ -1269,15 +1350,18 @@ let dlgTemplate = 'free';
           const rnd2 = hash(gi * 31 + 7);
           const rnd3 = hash(gi * 17 + 3);
           const rnd4 = hash(gi * 13 + 5);
-          // литеры «пляшут»: обычный разброс плюс редкие буквы заметно выскакивают из строки
-          let dy = (rnd - 0.5) * 2.0;
-          if (rnd2 > 0.88) dy += (rnd2 > 0.94 ? -1 : 1) * (1.1 + rnd3 * 0.8);
+          // без паттерна: обычная лёгкая дрожь, а редкие «выскочившие» буквы
+          // встречаются непредсказуемо — на листе может не быть ни одной, одна или несколько
+          const popped = rnd2 > 0.998;
+          let dy = (rnd - 0.5) * 1.5;
+          if (popped) dy += (rnd3 > 0.5 ? 1 : -1) * (2.4 + rnd4 * 1.8);
           sp.style.setProperty('--dy', dy.toFixed(2) + 'px');
-          sp.style.setProperty('--dx', ((rnd3 - 0.5) * 1.15).toFixed(2) + 'px');
-          sp.style.setProperty('--rot', ((rnd4 - 0.5) * (rnd2 > 0.84 ? 3.4 : 1.25)).toFixed(2) + 'deg');
+          sp.style.setProperty('--dx', ((rnd3 - 0.5) * (popped ? 2.2 : 0.8)).toFixed(2) + 'px');
+          sp.style.setProperty('--rot', ((rnd4 - 0.5) * (popped ? 8.5 : 1.4)).toFixed(2) + 'deg');
           sp.style.setProperty('--inkop', (0.84 + rnd2 * 0.16).toFixed(2));
-          if (rnd > 0.84) sp.style.textShadow = '0.7px 0.6px 0.9px rgba(20, 15, 32, 0.45)';
+          if (popped || rnd > 0.86) sp.style.textShadow = '0.7px 0.6px 0.9px rgba(20, 15, 32, 0.45)';
         }
+        if (isStruck(gi)) sp.classList.add('struck');
         if (selTo > selFrom && gi >= selFrom && gi < selTo) sp.classList.add('sel');
         if (ff >= 0 && gi >= ff && gi < ft) {
           sp.classList.add('fresh');
@@ -1525,11 +1609,13 @@ let dlgTemplate = 'free';
     else if (cur > removeStart) newCur = removeStart;
     newCur = Math.max(0, Math.min(newText.length, newCur));
 
+    adjustStrikesForChange(removeStart, removeEnd, 0);
     ta.value = newText;
     ta.setSelectionRange(newCur, newCur);
     prevValue = newText;
     if (activeProject) {
       activeProject.text = newText;
+      activeProject.strikes = strikeRanges.map((r) => [r[0], r[1]]);
       activeProject.updatedAt = Date.now();
       scheduleSave();
     }
@@ -1765,6 +1851,27 @@ let dlgTemplate = 'free';
         const chx = L.text[k];
         if (chx === ' ') continue;
         c.fillText(chx, (g.padL + (ind + k + 0.5) * g.cw) * s, y);
+      }
+      // зачёркнутые символы (исправления в режиме печатной машинки)
+      if (strikeRanges.length) {
+        let k = 0;
+        while (k < L.text.length) {
+          if (!isStruck(L.start + k)) { k++; continue; }
+          let k2 = k;
+          while (k2 + 1 < L.text.length && isStruck(L.start + k2 + 1)) k2++;
+          const x1 = (g.padL + (ind + k + 0.14) * g.cw) * s;
+          const x2 = (g.padL + (ind + k2 + 0.86) * g.cw) * s;
+          c.save();
+          c.globalAlpha = 0.85;
+          c.strokeStyle = fontCfg.color;
+          c.lineWidth = Math.max(1.2, fontPx * 0.075);
+          c.beginPath();
+          c.moveTo(x1, y - fontPx * 0.02);
+          c.lineTo(x2, y - fontPx * 0.02);
+          c.stroke();
+          c.restore();
+          k = k2 + 1;
+        }
       }
     }
     return cv;
@@ -2243,6 +2350,10 @@ let dlgTemplate = 'free';
       jiggle();
     }
 
+    adjustStrikesForChange(p, ov.length - s, insTo - insFrom);
+    if (activeProject) {
+      activeProject.strikes = strikeRanges.map((r) => [r[0], r[1]]);
+    }
     prevValue = nv;
     if (activeProject) {
       activeProject.text = nv;
@@ -2286,6 +2397,32 @@ let dlgTemplate = 'free';
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(start, end);
     render({ noAnim: true, silent: true });
+  }
+
+  // В режиме эмуляции печатной машинки Backspace не стирает, а зачёркивает:
+  // букву перед кареткой или выделенный фрагмент. Возвращает true, если обработано.
+  function strikeAtCaret() {
+    const text = ta.value;
+    const s = ta.selectionStart == null ? text.length : ta.selectionStart;
+    const en = ta.selectionEnd == null ? s : ta.selectionEnd;
+    let from, to, collapseTo = -1;
+    if (s !== en) {
+      from = Math.min(s, en);
+      to = Math.max(s, en);
+      collapseTo = to;
+    } else {
+      let i = s - 1;
+      while (i >= 0 && isStruck(i)) i--;
+      if (i < 0) return true;
+      if (text[i] === '\n' || text[i] === '\r') return false;
+      from = i;
+      to = i + 1;
+    }
+    addStrikeRange(from, to);
+    if (collapseTo >= 0) ta.setSelectionRange(collapseTo, collapseTo);
+    persistProjectStrikes();
+    render({ noAnim: true, silent: true });
+    return true;
   }
 
   // Вытащить лист: досрочно завершает текущий лист и начинает новый
@@ -2386,6 +2523,7 @@ let dlgTemplate = 'free';
         playClick(0.68, 0.7);
         lastKeyClick = performance.now();
         jiggle();
+        if (fontCfg.rough && strikeAtCaret()) return;
         const s = ta.selectionStart;
         const en = ta.selectionEnd;
         if (s !== en) ta.setRangeText('', s, en, 'end');
@@ -2406,6 +2544,10 @@ let dlgTemplate = 'free';
       playClick(0.68, 0.7);
       lastKeyClick = performance.now();
       jiggle();
+      if (fontCfg.rough && !e.shiftKey && strikeAtCaret()) {
+        e.preventDefault();
+        return;
+      }
     } else if (e.key === 'Enter') {
       ensureAudio();
       lastKeyClick = performance.now();
@@ -2423,6 +2565,19 @@ let dlgTemplate = 'free';
     const now = performance.now();
     const play = !isLineBreak && (now - lastKeyClick > 45);
     processChange(play);
+  });
+
+  // Экранная клавиатура Android: Backspace приходит как beforeinput
+  ta.addEventListener('beforeinput', (e) => {
+    if (e.inputType !== 'deleteContentBackward') return;
+    if (!fontCfg.rough || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (strikeAtCaret()) {
+      e.preventDefault();
+      ensureAudio();
+      playClick(0.68, 0.7);
+      lastKeyClick = performance.now();
+      jiggle();
+    }
   });
 
   ta.addEventListener('compositionstart', () => { lastKeyClick = performance.now(); });
@@ -2611,6 +2766,7 @@ let dlgTemplate = 'free';
         status: PROJECT_STATUSES.includes(p.status) ? p.status : 'new',
         template: templateId(p.template),
         font: (p.font && typeof p.font === 'object') ? sanitizeFontCfg(Object.assign({}, FONT_DEFAULTS, p.font)) : undefined,
+        strikes: Array.isArray(p.strikes) ? sanitizeStrikes(p.strikes) : undefined,
         rules: (p.rules && typeof p.rules === 'object') ? sanitizeRuleCfg(Object.assign({}, RULE_DEFAULTS, p.rules)) : undefined,
         layout: (p.layout && typeof p.layout === 'object') ? sanitizeLayoutCfg(Object.assign({}, LAYOUT_DEFAULTS, p.layout)) : undefined,
         createdAt: Number(p.createdAt) || Date.now(),
@@ -3094,6 +3250,7 @@ let dlgTemplate = 'free';
     closePanel();
     projectLabelEl.textContent = p.name;
     loadProjectTextSettings(p);
+    loadProjectStrikes(p);
     applyFontStyle();
     syncFontControls();
     syncRuleControls();
@@ -3504,7 +3661,7 @@ let dlgTemplate = 'free';
   function selectTheme(id) {
     if (!THEMES[id] || themeId === id) return;
     applyTheme(id);
-    try { localStorage.setItem(THEME_KEY, id); } catch (e) {}
+    storeSet(THEME_KEY, id);
     renderThemeGrid();
     refreshThumbsOnly();
   }
@@ -3724,7 +3881,7 @@ let dlgTemplate = 'free';
 
   function setLanguage(newLang) {
     lang = (newLang === 'en') ? 'en' : 'ru';
-    try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    storeSet(LANG_KEY, lang);
     applyStaticTranslations();
     refreshDynamicUiForLanguage();
   }
