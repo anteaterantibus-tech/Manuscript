@@ -1,7 +1,7 @@
 {
   "name": "manuscript-desktop",
   "productName": "Manuscript",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Манускрипт — печатная машинка для проектов (ПК)",
   "main": "main.js",
   "private": true,
