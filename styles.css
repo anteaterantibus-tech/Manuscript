@@ -2516,13 +2516,21 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
 
 @media (orientation: portrait) {
   #app {
+    --portrait-rail-h: 168px;
+    position: relative;
     flex-direction: column;
   }
 
+  /* панель листов — отдельный слой поверх сцены: сцена и лист не сдвигаются */
   #rail {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
     flex: 0 0 auto;
     width: 100%;
-    height: auto;
+    height: var(--portrait-rail-h);
     max-height: none;
     flex-direction: row;
     flex-wrap: wrap;
@@ -2530,6 +2538,30 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
     border-right: 0;
     border-bottom: 1px solid var(--rail-border);
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  }
+
+  /* при сворачивании панели сдвигаются только верхние кнопки — прямо под полосу */
+  #stage .stage-head,
+  #stage .stage-tools {
+    top: calc(var(--portrait-rail-h) + 12px);
+    transition: top 0.18s ease;
+  }
+
+  body.rail-collapsed #stage .stage-head,
+  body.rail-collapsed #stage .stage-tools {
+    top: 52px;
+  }
+
+  #stage .stage-head {
+    max-width: calc(100% - 200px);
+  }
+
+  .rules-panel {
+    top: calc(var(--portrait-rail-h) + 58px);
+  }
+
+  body.rail-collapsed .rules-panel {
+    top: 98px;
   }
 
   .rail-head {
@@ -2659,7 +2691,7 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
   #stage {
     flex: 1 1 auto;
     width: 100%;
-    height: auto;
+    height: 100%;
     min-height: 0;
   }
 
@@ -2719,9 +2751,35 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
 
 /* Телефон в портрете: та же верхняя панель, но компактнее */
 @media (orientation: portrait) and (max-width: 560px) {
+  #app {
+    --portrait-rail-h: 146px;
+  }
+
   .rail-head {
     height: 34px;
     padding: 4px 9px;
+  }
+
+  #stage .stage-tools {
+    top: calc(var(--portrait-rail-h) + 8px);
+  }
+
+  #stage .stage-head {
+    top: calc(var(--portrait-rail-h) + 8px);
+    max-width: calc(100% - 180px);
+  }
+
+  body.rail-collapsed #stage .stage-head,
+  body.rail-collapsed #stage .stage-tools {
+    top: 46px;
+  }
+
+  .rules-panel {
+    top: calc(var(--portrait-rail-h) + 52px);
+  }
+
+  body.rail-collapsed .rules-panel {
+    top: 90px;
   }
 
   .rail-title {
