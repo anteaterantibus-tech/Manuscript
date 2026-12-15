@@ -807,12 +807,6 @@
     'Удалить': 'Delete',
     'Настройки приложения': 'App settings',
     'Настройки': 'Settings',
-    'Под жанр': 'By genre',
-    'Фантастика · Киберпанк': 'Sci‑Fi · Cyberpunk',
-    'Классика и роман': 'Classics & novel',
-    'Триллер · Ночь': 'Thriller · Night',
-    'Стихи и ретро': 'Poetry & retro',
-    'Учёба и заметки': 'Study & notes',
     'Язык интерфейса': 'Language',
     'Освещение': 'Lighting',
     'Яркость света': 'Light intensity',
@@ -4315,11 +4309,6 @@ let dlgTemplate = 'free';
     const b = e.target.closest('button[data-lang]');
     if (!b || b.dataset.lang === lang) return;
     setLanguage(b.dataset.lang);
-  });
-  const genreChipsEl = $('genreChips');
-  if (genreChipsEl) genreChipsEl.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-genre-theme]');
-    if (b) selectTheme(b.dataset.genreTheme);
   });
   if (lightIntensityEl) {
     lightIntensityEl.addEventListener('input', () => {

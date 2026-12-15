@@ -2048,31 +2048,6 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
 
 .cover-stamp.show { display: block; }
 
-/* жанровые подсказки в настройках */
-.genre-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.genre-chips button {
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--app-border-strong);
-  background: var(--app-surface);
-  color: var(--app-text-soft);
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 1.25;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.genre-chips button:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--app-text);
-}
 .cover-stamp.stamp-new { color: #3a72c4; }
 .cover-stamp.stamp-active { color: #c43d2e; }
 .cover-stamp.stamp-paused { color: #b3761a; }
@@ -3273,7 +3248,6 @@ body.theme-sepia {
 
 /* единый стиль всех кнопок и активных состояний в настройках */
 .settings-card .rp-seg,
-.settings-card .genre-chips,
 .settings-card .theme-grid,
 .settings-card .light-grid { gap: 6px; }
 
@@ -3284,7 +3258,6 @@ body.theme-sepia {
 }
 
 .settings-card .rp-seg button,
-.settings-card .genre-chips button,
 .settings-card .theme-card,
 .settings-card .light-card {
   border: 1px solid var(--app-border);
@@ -3297,7 +3270,6 @@ body.theme-sepia {
 }
 
 .settings-card .rp-seg button:hover,
-.settings-card .genre-chips button:hover,
 .settings-card .theme-card:hover,
 .settings-card .light-card:hover {
   border-color: var(--app-border-strong);
@@ -3307,7 +3279,6 @@ body.theme-sepia {
 }
 
 .settings-card .rp-seg button.active,
-.settings-card .genre-chips button.active,
 .settings-card .theme-card.active,
 .settings-card .light-card.active {
   border-color: var(--accent);
@@ -3353,15 +3324,6 @@ body.theme-sepia {
   text-overflow: ellipsis;
 }
 .settings-card .theme-desc { display: none; }
-
-/* под жанр */
-.settings-card .genre-chips { flex-wrap: wrap; gap: 5px; }
-.settings-card .genre-chips button {
-  padding: 4px 8px;
-  font-size: 10.5px;
-  line-height: 1.2;
-  border-radius: 8px;
-}
 
 /* освещение */
 .settings-card .light-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }

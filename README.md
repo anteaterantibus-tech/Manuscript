@@ -30,7 +30,7 @@
 - **Печать и вёрстка** — A4-лист «выезжает» из машинки, готовые листы уходят в левую панель; клик по миниатюре возвращает лист в машинку, корзина/крестик удаляет лист, Ctrl+A выделяет текст текущего листа. Шрифт и линейка настраиваются индивидуально для каждого проекта.
 - **Экспорт PDF** — весь документ (обложка + все листы), на Android сохраняется в `Загрузки/Manuscript`, на ПК скачивается браузером/Electron.
 - **Пометки на полях** — 8 стикеров: `!`, `?`, `★`, `✓`, `♥`, `⚑`, `⚡`, `☺`.
-- **Оформление** — 6 тем (Мастерская, Ночная смена, Библиотека, Светлая студия, Сепия, Киберпанк — неон и ультрасовременная машинка), влияющих на всё приложение; подсказки «Под жанр» (фантастика, классика, триллер, стихи, учёба); симуляция освещения (день, лампа, ночник, яркость).
+- **Оформление** — 6 тем (Мастерская, Ночная смена, Библиотека, Светлая студия, Сепия, Киберпанк — неон и ультрасовременная машинка), влияющих на всё приложение; симуляция освещения (день, лампа, ночник, яркость).
 - **Интерфейс** — русский/английский, часы, таймер, звук печати и колокольчика.
 - **Клавиатура** — физическая и экранная; `Ctrl+Enter` — вытащить лист. В режиме эмуляции печатной машинки `Backspace` зачёркивает исправления, `Shift+Backspace` удаляет символ, `Ctrl+Backspace` — слово; колокольчик звенит при переходе на новую строку.
 - **Орфография** — встроенная офлайн-проверка русского и английского (словари Hunspell, `nspell`), подчёркивание ошибок и варианты замены по правому клику или тапу на слово; отключается в «Настройках печати».
@@ -168,7 +168,7 @@ The builds contain no preconfigured server, tokens or user projects. The Windows
 - **Writing and layout** — a sheet rises from the typewriter; finished sheets move to the left panel. Click a thumbnail to bring a sheet back for editing, delete it via trash/cross, `Ctrl+A` selects the text of the current sheet. Font and ruler settings are stored per project.
 - **PDF export** — the whole document (cover + all sheets); on Android it is saved to `Downloads/Manuscript`, on PC it is downloaded by the browser/Electron.
 - **Margin pins** — 8 sticker types: `!`, `?`, `★`, `✓`, `♥`, `⚑`, `⚡`, `☺`.
-- **Appearance** — 6 themes (Workshop, Night Shift, Library, Light Studio, Sepia, Cyberpunk — neon and an ultra-modern typewriter) applied to the whole app; “By genre” hints (sci-fi, classics, thriller, poetry, study); plus lighting simulation (daylight, desk lamp, night light, intensity slider).
+- **Appearance** — 6 themes (Workshop, Night Shift, Library, Light Studio, Sepia, Cyberpunk — neon and an ultra-modern typewriter) applied to the whole app; plus lighting simulation (daylight, desk lamp, night light, intensity slider).
 - **Interface** — Russian/English, clock, timer, typing and bell sounds.
 - **Keyboard** — physical and on-screen; `Ctrl+Enter` pulls the sheet. In typewriter emulation mode `Backspace` strikes corrections through, `Shift+Backspace` deletes a character and `Ctrl+Backspace` deletes a word; the bell rings when moving to a new line.
 - **Spell check** — built-in offline Russian and English checking (Hunspell dictionaries, `nspell`), underlines mistakes and offers replacements on right-click or tap; can be disabled in Print settings.
