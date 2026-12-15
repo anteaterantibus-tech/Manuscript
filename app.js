@@ -57,6 +57,63 @@
   const thumbsEl = $('thumbs');
   const railEmpty = $('railEmpty');
   const railCount = $('railCount');
+  const railToggleEl = $('railToggle');
+  const RAIL_COLLAPSED_KEY = 'typewriter.railCollapsed.v1';
+  let railCollapsed = false;
+  try { railCollapsed = localStorage.getItem(RAIL_COLLAPSED_KEY) === '1'; } catch (e) {}
+
+  function applyRailCollapsed() {
+    document.body.classList.toggle('rail-collapsed', railCollapsed);
+    if (!railToggleEl) return;
+    railToggleEl.setAttribute('aria-expanded', String(!railCollapsed));
+    const label = railCollapsed ? t('railToggleShow') : t('railToggleHide');
+    railToggleEl.title = label;
+    railToggleEl.setAttribute('aria-label', label);
+    railToggleEl.textContent = railCollapsed ? '▾' : '▴';
+  }
+
+  let suppressRailToggleUntil = 0;
+  function setRailCollapsed(next) {
+    if (railCollapsed === next) return;
+    railCollapsed = next;
+    try { localStorage.setItem(RAIL_COLLAPSED_KEY, railCollapsed ? '1' : '0'); } catch (e) {}
+    applyRailCollapsed();
+    requestAnimationFrame(() => resize());
+  }
+
+  function toggleRailCollapsed() {
+    if (performance.now() < suppressRailToggleUntil) return;
+    setRailCollapsed(!railCollapsed);
+  }
+
+  if (railToggleEl) railToggleEl.addEventListener('click', toggleRailCollapsed);
+
+  // Свайп по панели в портрете: вверх — спрятать, вниз по язычку — показать
+  const railEl = $('rail');
+  if (railEl) {
+    let railSwipe = null;
+    railEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      if (e.target.closest('.thumbs, .rail-foot')) return;
+      railSwipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    }, { passive: true });
+    railEl.addEventListener('pointerup', (e) => {
+      if (!railSwipe || e.pointerId !== railSwipe.id) return;
+      const dy = e.clientY - railSwipe.y;
+      const dx = e.clientX - railSwipe.x;
+      railSwipe = null;
+      if (window.innerHeight < window.innerWidth) return;
+      if (Math.abs(dy) < 36 || Math.abs(dy) < Math.abs(dx) * 1.4) return;
+      if (dy < 0 && !railCollapsed) {
+        suppressRailToggleUntil = performance.now() + 450;
+        setRailCollapsed(true);
+      } else if (dy > 0 && railCollapsed) {
+        suppressRailToggleUntil = performance.now() + 450;
+        setRailCollapsed(false);
+      }
+    });
+    railEl.addEventListener('pointercancel', () => { railSwipe = null; });
+  }
   const exportAll = $('exportAll');
   const pullBtn = $('pullBtn');
   const sheetPaper = sheet.querySelector('.sheet-paper');
@@ -473,6 +530,8 @@
       timerDone: 'Готово!',
       timerPause: 'Пауза',
       timerResume: 'Продолжить',
+      railToggleHide: 'Свернуть листы',
+      railToggleShow: 'Показать листы',
       soundOnTxt: 'Звук: вкл',
       soundOffTxt: 'Звук: выкл',
       langName: 'Русский',
@@ -509,6 +568,8 @@
       timerDone: 'Done!',
       timerPause: 'Pause',
       timerResume: 'Resume',
+      railToggleHide: 'Hide sheets panel',
+      railToggleShow: 'Show sheets panel',
       soundOnTxt: 'Sound: on',
       soundOffTxt: 'Sound: off',
       langName: 'English',
@@ -845,7 +906,9 @@ let dlgTemplate = 'free';
     if (!stageStableW || sw !== stageStableW) {
       stageStableW = sw;
       stageStableH = sh;
-    } else if (sh > stageStableH) {
+    } else if (sh > stageStableH * 1.15) {
+      // заметное увеличение высоты (например, поворот) — обновляем;
+      // мелкие изменения (сворачивание панели листов) размер листа не меняют
       stageStableH = sh;
     }
     // в Android-приложении ширину/кегль листа считаем по стабильной высоте без клавиатуры;
@@ -860,7 +923,9 @@ let dlgTemplate = 'free';
 
     // крупный портретный A4: шире, чем помещается по высоте, поэтому высокий лист
     // по мере набора поднимается снизу и верхние строки уходят за край экрана
-    const pw = Math.max(220, Math.min(sw * 0.74, visibleH * 1.45 / A4_RATIO, 1000));
+    // на узком телефоне в портрете лист занимает почти всю ширину экрана
+    const sheetRatio = (sw < 560 && sh > sw) ? 0.92 : 0.74;
+    const pw = Math.max(220, Math.min(sw * sheetRatio, visibleH * 1.45 / A4_RATIO, 1000));
     const g = computeGeometry(pw);
 
     geo = g;
@@ -1491,10 +1556,15 @@ let dlgTemplate = 'free';
       const dy = e.clientY - d.startY;
       if (Math.hypot(dx, dy) < 8) return;
       // на сенсорном экране вертикальный свайп — это прокрутка списка листов, а не перетаскивание
-      if ((e.pointerType === 'touch' || e.pointerType === 'pen') && Math.abs(dy) >= Math.abs(dx)) {
-        suppressThumbClickUntil = performance.now() + 350;
-        cleanupThumbDrag();
-        return;
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+        // в портрете панель листов горизонтальная: свайп пальцем прокручивает её,
+        // а не перетаскивает лист (удаление — крестиком)
+        const portraitRail = window.innerHeight >= window.innerWidth;
+        if (portraitRail || Math.abs(dy) >= Math.abs(dx)) {
+          suppressThumbClickUntil = performance.now() + 350;
+          cleanupThumbDrag();
+          return;
+        }
       }
       d.dragged = true;
       const cvSrc = d.thumbEl.querySelector('canvas');
@@ -3529,6 +3599,7 @@ let dlgTemplate = 'free';
     renderThemeGrid();
     renderLightGrid();
     updateSoundUi();
+    applyRailCollapsed();
     updateTimerUi();
     refreshSyncStatusUi();
     if (projectDialog.classList.contains('open')) {
@@ -3772,6 +3843,7 @@ let dlgTemplate = 'free';
   async function initApp() {
     applyTheme(themeId);
     applyStaticTranslations();
+    applyRailCollapsed();
     applyLighting();
     applyFontStyle();
     syncFontControls();
