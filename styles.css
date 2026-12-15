@@ -2523,8 +2523,9 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
     flex: 0 0 auto;
     width: 100%;
     height: auto;
-    max-height: 38vh;
+    max-height: none;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: stretch;
     border-right: 0;
     border-bottom: 1px solid var(--rail-border);
@@ -2533,15 +2534,16 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
 
   .rail-head {
     position: relative;
-    flex: 0 0 auto;
-    width: 118px;
+    flex: 0 0 100%;
+    width: 100%;
+    height: 36px;
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: flex-start;
-    padding: 8px 36px 8px 12px;
-    border-bottom: 0;
-    border-right: 1px solid var(--app-border);
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--app-border);
+    border-right: 0;
   }
 
   .rail-title {
@@ -2550,7 +2552,8 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
   }
 
   .rail-sub {
-    margin-top: 3px;
+    margin-top: 0;
+    margin-left: 12px;
     font-size: 10px;
     letter-spacing: 0.05em;
     white-space: nowrap;
@@ -2559,28 +2562,32 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
   .rail-toggle {
     display: inline-flex;
     position: absolute;
-    top: 50%;
-    right: 7px;
-    transform: translateY(-50%);
+    top: 4px;
+    left: 50%;
+    width: 40px;
+    height: 28px;
+    transform: translateX(-50%);
+    font-size: 13px;
   }
 
   .thumbs {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
+    width: 0;
     min-width: 0;
     min-height: 0;
     flex-direction: row;
     align-items: flex-start;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 9px 12px 7px;
+    padding: 8px 12px 6px;
     gap: 14px;
     touch-action: pan-x;
     scrollbar-width: thin;
   }
 
   .thumb {
-    flex: 0 0 86px;
-    width: 86px;
+    flex: 0 0 68px;
+    width: 68px;
     transform: rotate(-1.2deg);
     touch-action: pan-x;
   }
@@ -2658,7 +2665,8 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
     min-height: 0;
   }
 
-  /* свёрнутая панель: прячется наверх, остаётся только маленькая стрелка-язычок */
+  /* свёрнутая панель: прячется наверх, остаётся только маленький язычок слева;
+     стрелка остаётся ровно на том же месте, что и в развёрнутой панели */
   body.rail-collapsed #rail {
     position: absolute;
     top: 0;
@@ -2666,9 +2674,9 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
     transform: translateX(-50%);
     width: auto;
     max-height: none;
-    height: 30px;
+    height: 40px;
     z-index: 60;
-    overflow: visible;
+    overflow: hidden;
     border: 1px solid var(--app-border-strong);
     border-top: 0;
     border-radius: 0 0 12px 12px;
@@ -2677,12 +2685,12 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
   }
 
   body.rail-collapsed .rail-head {
-    width: auto;
-    height: 100%;
-    flex-direction: row;
-    align-items: center;
+    position: relative;
+    width: 56px;
+    height: 39px;
+    display: block;
     padding: 0;
-    border-right: 0;
+    border-bottom: 0;
   }
 
   body.rail-collapsed .rail-title,
@@ -2693,29 +2701,29 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
     display: none;
   }
 
+  /* кнопка-стрелка остаётся точно по центру и на той же высоте */
   body.rail-collapsed .rail-toggle {
-    position: static;
-    transform: none;
+    position: absolute;
+    top: 4px;
+    left: 50%;
     display: inline-flex;
-    width: 58px;
-    height: 29px;
-    border: 0;
-    border-radius: 0 0 12px 12px;
-    background: transparent;
-    font-size: 16px;
+    width: 40px;
+    height: 28px;
+    margin: 0;
+    transform: translateX(-50%);
+    border: 1px solid var(--app-border-strong);
+    border-radius: 8px;
+    background: var(--chip-bg);
+    font-size: 13px;
     color: var(--app-text);
-  }
-
-  body.rail-collapsed .rail-toggle:hover {
-    background: var(--app-surface-hover);
   }
 }
 
 /* Телефон в портрете: та же верхняя панель, но компактнее */
 @media (orientation: portrait) and (max-width: 560px) {
   .rail-head {
-    width: 94px;
-    padding: 6px 32px 6px 9px;
+    height: 34px;
+    padding: 4px 9px;
   }
 
   .rail-title {
@@ -2724,14 +2732,24 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
   }
 
   .rail-sub {
+    margin-left: 8px;
     font-size: 9px;
   }
 
   .rail-toggle {
-    right: 4px;
-    width: 26px;
-    height: 26px;
-    font-size: 13px;
+    top: 3px;
+  }
+
+  body.rail-collapsed #rail {
+    height: 38px;
+  }
+
+  body.rail-collapsed .rail-head {
+    height: 37px;
+  }
+
+  body.rail-collapsed .rail-toggle {
+    top: 3px;
   }
 
   .thumbs {
@@ -2740,12 +2758,12 @@ body.theme-studio .key-btn { box-shadow: 0 3px 0 var(--key-edge), 0 8px 16px rgb
   }
 
   .thumb {
-    flex: 0 0 72px;
-    width: 72px;
+    flex: 0 0 58px;
+    width: 58px;
   }
 
   .rail-foot {
-    width: 112px;
+    width: 108px;
     padding: 6px;
     gap: 5px;
   }
