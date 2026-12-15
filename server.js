@@ -230,7 +230,9 @@ function syncStatusReport() {
     legacy: legacy,
     users: users,
     totals: {
-      users: users.length,
+      // основной пользователь (владелец, MASHINKA_TOKEN) тоже считается пользователем
+      users: users.length + 1,
+      addedUsers: users.length,
       projects: totalProjects,
       deleted: totalDeleted,
     },

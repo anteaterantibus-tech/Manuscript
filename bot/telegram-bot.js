@@ -161,11 +161,11 @@ function startTelegramBot(options) {
     if (!j) { await sendText(chatId, 'Не удалось получить статус синхронизации.'); return; }
     const lines = [
       '🔄 Статус синхронизации',
-      'Пользователи: ' + j.totals.users,
+      'Пользователи: ' + j.totals.users + ' (основной + ' + (j.totals.addedUsers || 0) + ' добавленных)',
       'Проектов: ' + j.totals.projects,
       'Удалённых записей: ' + j.totals.deleted,
       '',
-      '• Основной: проектов ' + j.legacy.projects + ', последняя синхронизация: ' + fmtTime(j.legacy.lastSyncAt || j.legacy.lastModifiedAt),
+      '• Основной (вы): проектов ' + j.legacy.projects + ', последняя синхронизация: ' + fmtTime(j.legacy.lastSyncAt || j.legacy.lastModifiedAt),
     ];
     const users = Array.isArray(j.users) ? j.users : [];
     for (const u of users.slice(0, 25)) {
