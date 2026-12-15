@@ -1,0 +1,27 @@
+# Dependencies and build output
+node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/.package-lock.json
+android/build/
+android/assets/
+*.idsig
+
+# Runtime data and secrets
+data/
+*.log
+.env
+.env.*
+auth.json
+.netrc
+*.key
+*.pem
+*.p12
+*.keystore
+debug.keystore
+
+# OS/editor junk
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/

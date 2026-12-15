@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Манускрипт</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="rail" aria-label="Напечатанные листы">
+      <div class="rail-head">
+        <div class="rail-title">ЛИСТЫ</div>
+        <div class="rail-sub" id="railCount">PDF · 0</div>
+      </div>
+      <div id="thumbs" class="thumbs"></div>
+      <div class="rail-empty" id="railEmpty">
+        Пока пусто.<br>Готовые листы появятся здесь — клик по листу вернёт его в машинку для правки.
+      </div>
+      <div class="rail-foot">
+        <div id="trashZone" class="trash-zone" aria-label="Удалить лист">
+          <span class="trash-ico" aria-hidden="true">🗑</span>
+          <span>Перетащите лист сюда,<br>чтобы удалить</span>
+        </div>
+        <button id="exportAll" class="key-btn" type="button" disabled>Скачать PDF</button>
+      </div>
+    </aside>
+
+    <main id="stage">
+      <div class="sheet" id="sheet">
+        <div class="sheet-paper">
+          <div class="rules"></div>
+          <div class="margin-line"></div>
+          <div class="typed" id="typed"></div>
+          <div class="caret" id="caret"></div>
+          <div class="pins-layer" id="pinsLayer"></div>
+        </div>
+      </div>
+
+      <div class="pin-palette" id="pinPalette" aria-label="Пометки на полях">
+        <button type="button" class="pin-chip pin-type-pin" data-type="pin" title="Важно — восклицательный знак">!</button>
+        <button type="button" class="pin-chip pin-type-question" data-type="question" title="Вопрос — вопросительный знак">?</button>
+        <button type="button" class="pin-chip pin-type-star" data-type="star" title="Ключевое — звёздочка">★</button>
+        <button type="button" class="pin-chip pin-type-check" data-type="check" title="Готово — галочка">✓</button>
+        <button type="button" class="pin-chip pin-type-heart" data-type="heart" title="Нравится — сердечко">♥</button>
+        <button type="button" class="pin-chip pin-type-flag" data-type="flag" title="Срочно — флажок">⚑</button>
+        <button type="button" class="pin-chip pin-type-idea" data-type="idea" title="Идея — молния">⚡</button>
+        <button type="button" class="pin-chip pin-type-smile" data-type="smile" title="Настроение — смайлик">☺</button>
+      </div>
+
+      <div class="typewriter" id="typewriter">
+        <div class="knob left"></div>
+        <div class="knob right"></div>
+        <div class="tw-slot"></div>
+        <div class="tw-panel">
+          <div class="tw-brand">МАНУСКРИПТ · МОДЕЛЬ П</div>
+          <div class="tw-hints">Печатай на клавиатуре <span class="dot">·</span> Ctrl+Enter — вытащить лист</div>
+          <button id="pullBtn" class="pull-lever" type="button" title="Вытащить лист (Ctrl+Enter)">Вытащить лист</button>
+        </div>
+      </div>
+
+      <div class="stage-head">
+        <button id="backToHub" class="tool-btn back-btn" type="button" title="К списку проектов">← Проекты</button>
+        <span id="projectLabel" class="project-label"></span>
+      </div>
+
+      <div class="time-widget" id="timeWidget">
+        <div class="clock-chip" id="clockChip" title="Текущее время"><span id="clockNow">--:--</span></div>
+        <button type="button" class="timer-chip" id="timerChip" title="Таймер">
+          <span class="timer-ico" aria-hidden="true">⏱</span><span id="timerShort">00:00</span>
+        </button>
+      </div>
+
+      <div class="timer-panel" id="timerPanel" aria-hidden="true">
+        <div class="tp-title">Таймер</div>
+        <div class="tp-presets" id="timerPresets">
+          <button type="button" data-min="5">5 мин</button>
+          <button type="button" data-min="15">15 мин</button>
+          <button type="button" data-min="25">25 мин</button>
+          <button type="button" data-min="45">45 мин</button>
+        </div>
+        <div class="tp-custom">
+          <input id="timerMinutes" type="number" min="1" max="180" step="1" value="25" inputmode="numeric">
+          <span>мин</span>
+          <button id="timerStart" type="button">Старт</button>
+        </div>
+        <div class="tp-running" id="timerRunningBox" style="display:none">
+          <div class="tp-big" id="timerBig">25:00</div>
+          <div class="tp-btns">
+            <button id="timerPause" type="button">Пауза</button>
+            <button id="timerReset" type="button">Сброс</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-tools">
+        <button id="printBtn" class="tool-btn" type="button" aria-expanded="false" aria-controls="settingsPanel">Настройки печати</button>
+      </div>
+
+      <div id="settingsPanel" class="rules-panel" role="dialog" aria-label="Настройки печати">
+        <div class="rp-head">
+          <div class="rp-tabs">
+            <button type="button" class="rp-tab" data-tab="font">Шрифт</button>
+            <button type="button" class="rp-tab" data-tab="rules">Линейка</button>
+          </div>
+          <button id="panelClose" class="rp-close" type="button" aria-label="Закрыть">×</button>
+        </div>
+        <p class="rp-note rp-note-tight">Шрифт и линейка сохраняются в каждом проекте отдельно.</p>
+
+        <!-- ШРИФТ -->
+        <div class="rp-section" id="fontSection">
+          <div class="rp-row">
+            <span class="rp-label">Шрифт</span>
+            <select id="fontFamily" class="rp-select">
+              <option value="courier">Courier New</option>
+              <option value="ptmono">PT Mono</option>
+              <option value="robotomono">Roboto Mono</option>
+              <option value="consolas">Consolas</option>
+              <option value="cascadia">Cascadia Mono</option>
+              <option value="system">Системный моно</option>
+            </select>
+          </div>
+
+          <div class="rp-row">
+            <span class="rp-label">Размер</span>
+            <div class="rp-seg" id="fontScale">
+              <button type="button" data-scale="0.85">Мельче</button>
+              <button type="button" data-scale="1">Обычный</button>
+              <button type="button" data-scale="1.18">Крупнее</button>
+            </div>
+          </div>
+
+          <div class="rp-row">
+            <span class="rp-label">Начертание</span>
+            <div class="rp-seg" id="fontWeight">
+              <button type="button" data-weight="400">Обычное</button>
+              <button type="button" data-weight="700">Жирное</button>
+            </div>
+          </div>
+
+          <div class="rp-row">
+            <span class="rp-label">Чернила</span>
+            <div class="rp-colors" id="inkColors">
+              <button type="button" class="swatch" data-color="#1c1926" style="--c:#1c1926" title="Чёрно-синие"></button>
+              <button type="button" class="swatch" data-color="#111111" style="--c:#111111" title="Чёрные"></button>
+              <button type="button" class="swatch" data-color="#1d2f6f" style="--c:#1d2f6f" title="Синие"></button>
+              <button type="button" class="swatch" data-color="#4a2f1c" style="--c:#4a2f1c" title="Сепия"></button>
+              <button type="button" class="swatch" data-color="#7a1f1f" style="--c:#7a1f1f" title="Красные"></button>
+              <button type="button" class="swatch" data-color="#1f4a2c" style="--c:#1f4a2c" title="Зелёные"></button>
+              <label class="swatch swatch-custom" title="Свой цвет">
+                <input type="color" id="inkColor" value="#1c1926">
+              </label>
+            </div>
+          </div>
+
+          <label class="rp-check">
+            <input type="checkbox" id="fontRough">
+            <span>Неровность печати (дрожание литер)</span>
+          </label>
+
+          <button type="button" id="fontReset" class="rp-reset">Сбросить шрифт</button>
+        </div>
+
+        <!-- ЛИНЕЙКА -->
+        <div class="rp-section" id="rulesSection">
+          <label class="rp-check">
+            <input type="checkbox" id="ruleOn">
+            <span>Показывать линейку</span>
+          </label>
+
+          <div class="rp-body" id="ruleFields">
+            <div class="rp-row">
+              <span class="rp-label">Тип</span>
+              <div class="rp-seg" id="ruleType">
+                <button type="button" data-type="lines">Линейка</button>
+                <button type="button" data-type="grid">Клетка</button>
+                <button type="button" data-type="dots">Точки</button>
+              </div>
+            </div>
+
+            <div class="rp-row">
+              <span class="rp-label">Шаг</span>
+              <select id="ruleStep" class="rp-select">
+                <option value="0.5">Чаще (2 на строку)</option>
+                <option value="1">По строкам</option>
+                <option value="2">Через строку</option>
+              </select>
+            </div>
+
+            <div class="rp-row">
+              <span class="rp-label">Цвет</span>
+              <div class="rp-colors" id="ruleColors">
+                <button type="button" class="swatch" data-color="#485e96" style="--c:#485e96" title="Синий"></button>
+                <button type="button" class="swatch" data-color="#8a8f98" style="--c:#8a8f98" title="Серый"></button>
+                <button type="button" class="swatch" data-color="#4f7a5a" style="--c:#4f7a5a" title="Зелёный"></button>
+                <button type="button" class="swatch" data-color="#b0853f" style="--c:#b0853f" title="Сепия"></button>
+                <button type="button" class="swatch" data-color="#b04a4a" style="--c:#b04a4a" title="Красный"></button>
+                <button type="button" class="swatch" data-color="#7b6a9c" style="--c:#7b6a9c" title="Сиреневый"></button>
+                <label class="swatch swatch-custom" title="Свой цвет">
+                  <input type="color" id="ruleColor" value="#485e96">
+                </label>
+              </div>
+            </div>
+
+            <div class="rp-row">
+              <span class="rp-label">Яркость</span>
+              <input type="range" id="ruleOpacity" class="rp-range" min="5" max="60" step="1" value="15">
+              <span class="rp-val" id="ruleOpacityVal">15%</span>
+            </div>
+
+            <div class="rp-row">
+              <span class="rp-label">Толщина</span>
+              <select id="ruleWidth" class="rp-select">
+                <option value="1">Тонкая</option>
+                <option value="1.5">Средняя</option>
+                <option value="2.5">Жирная</option>
+              </select>
+            </div>
+
+            <label class="rp-check rp-check-margin">
+              <input type="checkbox" id="marginOn">
+              <span>Линия поля слева</span>
+            </label>
+          </div>
+
+          <button type="button" id="ruleReset" class="rp-reset">Сбросить линейку</button>
+        </div>
+      </div>
+
+      <textarea id="input" aria-label="Поле ввода" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    </main>
+  </div>
+
+  <!-- ЭКРАН ПРОЕКТОВ -->
+  <section id="hub" class="hub show" aria-label="Проекты">
+    <header class="hub-head">
+      <div>
+        <div class="hub-kicker">МАНУСКРИПТ · МОДЕЛЬ П</div>
+        <h1 class="hub-title">Проекты</h1>
+      </div>
+      <div class="hub-actions">
+        <button id="appSettingsBtn" class="pill-btn hub-sync" type="button" title="Настройки приложения">Настройки</button>
+        <button id="syncBtn" class="pill-btn hub-sync" type="button" title="Синхронизация между устройствами">Синхронизация</button>
+        <button id="newProjectBtn" class="key-btn hub-new" type="button">+ Новый проект</button>
+      </div>
+    </header>
+
+    <div id="projectGrid" class="project-grid"></div>
+
+    <div id="hubEmpty" class="hub-empty">
+      <div class="hub-empty-art" aria-hidden="true">
+        <div class="empty-sheet"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <p>Проектов пока нет.<br>Заведите первый — и машинка готова печатать.</p>
+      <button id="newProjectBtn2" class="key-btn" type="button">Создать проект</button>
+    </div>
+  </section>
+
+  <!-- ДИАЛОГ ПРОЕКТА (создание / изменение, обложка) -->
+  <div id="projectDialog" class="modal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+      <h2 id="dlgTitle" class="modal-title">Новый проект</h2>
+      <div class="modal-body">
+        <div class="dlg-cover-wrap">
+          <div id="dlgCover" class="cover preview">
+            <span class="cover-brand">МАНУСКРИПТ</span>
+            <span class="cover-stamp" id="dlgCoverStamp"></span>
+            <span class="cover-title" id="dlgCoverTitle">Новый проект</span>
+          </div>
+          <div class="dlg-cover-actions">
+            <label class="pill-btn small">
+              <input type="file" id="coverFile" accept="image/*" hidden>
+              <span>Загрузить обложку</span>
+            </label>
+            <button id="coverRemove" class="pill-btn small ghost" type="button" style="display:none">Убрать фото</button>
+            <div class="cover-presets" id="coverPresets">
+              <button type="button" class="swatch preset-swatch" data-preset="paper" style="--c:#efe6d2" title="Бумага"></button>
+              <button type="button" class="swatch preset-swatch" data-preset="ink" style="--c:#1d2738" title="Чернила"></button>
+              <button type="button" class="swatch preset-swatch" data-preset="kraft" style="--c:#b98a5a" title="Крафт"></button>
+              <button type="button" class="swatch preset-swatch" data-preset="blueprint" style="--c:#2a5b8f" title="Чертёж"></button>
+              <button type="button" class="swatch preset-swatch" data-preset="olive" style="--c:#4f5d3a" title="Хаки"></button>
+            </div>
+          </div>
+        </div>
+        <div class="dlg-fields">
+          <label class="dlg-label" for="projectName">Название</label>
+          <input id="projectName" class="dlg-input" type="text" maxlength="60" placeholder="Например, «Роман»" autocomplete="off">
+          <div id="dlgTemplateRow">
+            <label class="dlg-label dlg-label-gap" for="dlgTemplate">Шаблон</label>
+            <select id="dlgTemplate" class="dlg-select">
+              <option value="free">Свободный</option>
+              <option value="book">Книга</option>
+              <option value="script">Сценарий</option>
+              <option value="note">Заметка</option>
+              <option value="poetry">Стихи</option>
+            </select>
+            <p class="dlg-hint" id="dlgTemplateHint"></p>
+          </div>
+          <label class="dlg-label dlg-label-gap" for="dlgStatus">Статус</label>
+          <select id="dlgStatus" class="dlg-select">
+            <option value="new">Новый</option>
+            <option value="active">В работе</option>
+            <option value="paused">На паузе</option>
+            <option value="done">Закончен</option>
+          </select>
+          <p class="dlg-hint">Обложку можно загрузить свою или выбрать готовый фон. Она попадёт и в PDF.</p>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="dlgCancel" class="pill-btn ghost" type="button">Отмена</button>
+        <button id="dlgSave" class="pill-btn primary" type="button">Создать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- СИНХРОНИЗАЦИЯ -->
+  <div id="syncDialog" class="modal" aria-hidden="true">
+    <div class="modal-card sync-card" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+      <h2 id="syncTitle" class="modal-title">Синхронизация</h2>
+
+      <div id="syncPcInfo" class="sync-box" style="display:none">
+        <p class="sync-text">Этот компьютер хранит проекты локально. Чтобы подключить планшет по Wi‑Fi, введите на нём:</p>
+        <div class="sync-line"><span>Адрес</span><code id="syncPcAddr">—</code></div>
+        <div class="sync-line"><span>Код</span><code id="syncPcToken">—</code></div>
+      </div>
+
+      <div class="sync-box">
+        <p class="sync-text" id="syncRemoteHint">Сервер синхронизации (VPS или ПК в сети) — чтобы проекты были доступны с любого устройства:</p>
+        <label class="dlg-label" for="syncUrl">Адрес сервера</label>
+        <input id="syncUrl" class="dlg-input sync-input" type="text" placeholder="https://sync.example.com" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <label class="dlg-label" for="syncToken" style="margin-top:10px">Код доступа</label>
+        <input id="syncToken" class="dlg-input sync-input" type="text" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" autocapitalize="characters">
+        <p id="syncStatus" class="sync-status"></p>
+      </div>
+
+      <div class="modal-actions">
+        <button id="syncDisable" class="pill-btn ghost" type="button" style="display:none">Отключить</button>
+        <button id="syncCancel" class="pill-btn ghost" type="button">Закрыть</button>
+        <button id="syncSave" class="pill-btn primary" type="button">Сохранить и синхронизировать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- НАСТРОЙКИ ПРИЛОЖЕНИЯ -->
+  <div id="appSettingsDialog" class="modal" aria-hidden="true">
+    <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="appSetTitle">
+      <h2 id="appSetTitle" class="modal-title">Настройки приложения</h2>
+
+      <div class="as-row">
+        <div class="as-label">Язык интерфейса</div>
+        <div class="rp-seg as-lang" id="langSeg">
+          <button type="button" data-lang="ru">Русский</button>
+          <button type="button" data-lang="en">English</button>
+        </div>
+      </div>
+
+      <div class="as-row as-col">
+        <div class="as-label">Дизайн</div>
+        <p class="rp-note">Варианты оформления сцены и бумаги. Шрифт, линейка и пометки остаются вашими.</p>
+        <div class="theme-grid" id="themeGrid"></div>
+      </div>
+
+      <div class="as-row as-col">
+        <div class="as-label">Освещение</div>
+        <div class="light-grid" id="lightGrid"></div>
+      </div>
+
+      <div class="as-row" id="lightIntensityRow">
+        <div class="as-label">Яркость света</div>
+        <input type="range" id="lightIntensity" class="rp-range" min="10" max="100" step="5" value="70">
+        <span class="rp-val" id="lightIntensityVal">70%</span>
+      </div>
+
+      <div class="as-row">
+        <label class="rp-check as-check">
+          <input type="checkbox" id="appSoundOn" checked>
+          <span>Звук печати и колокольчика</span>
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button id="appSettingsClose" class="pill-btn primary" type="button">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ПОДТВЕРЖДЕНИЕ УДАЛЕНИЯ ЛИСТА -->
+  <div id="confirmDialog" class="modal" aria-hidden="true">
+    <div class="modal-card confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle" class="modal-title">Удалить лист?</h2>
+      <p id="confirmText" class="confirm-text">Лист будет удалён из проекта. Это действие нельзя отменить.</p>
+      <div class="modal-actions">
+        <button id="confirmCancel" class="pill-btn ghost" type="button">Отмена</button>
+        <button id="confirmOk" class="pill-btn danger" type="button">Удалить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- симуляция освещения поверх всего приложения (под модальными окнами) -->
+  <div class="lighting" id="lighting" aria-hidden="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

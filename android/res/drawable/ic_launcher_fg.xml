@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- лист бумаги -->
+    <path
+        android:fillColor="#F3EAD8"
+        android:pathData="M36,22 L72,22 A4,4 0 0 1 76,26 L76,82 A4,4 0 0 1 72,86 L36,86 A4,4 0 0 1 32,82 L32,26 A4,4 0 0 1 36,22 Z" />
+    <!-- линовка -->
+    <path
+        android:strokeColor="#B9A98D"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:pathData="M36,38 H72 M36,48 H72 M36,58 H72 M36,68 H72 M36,78 H66" />
+    <!-- красное поле -->
+    <path
+        android:strokeColor="#B13A2D"
+        android:strokeWidth="1.3"
+        android:pathData="M42,30 V82" />
+    <!-- напечатанные строки -->
+    <path
+        android:strokeColor="#241E1A"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M47,44 H69 M47,54 H67 M47,64 H61" />
+</vector>

@@ -1,0 +1,3746 @@
+(() => {
+  'use strict';
+
+  const BASE_COLS = 52;
+  const A4_RATIO = 297 / 210; // высота / ширина листа A4 (портрет, 1 : 1.414)
+
+  const FONT_CHOICES = {
+    courier: '"Courier New", Courier, "Nimbus Mono PS", "Liberation Mono", monospace',
+    ptmono: '"PT Mono", "Courier New", Courier, monospace',
+    robotomono: '"Roboto Mono", "Courier New", Courier, monospace',
+    consolas: 'Consolas, "Courier New", Courier, monospace',
+    cascadia: '"Cascadia Mono", Consolas, "Courier New", monospace',
+    system: 'ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", "Liberation Mono", monospace',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage');
+  const sheet = $('sheet');
+  const typedEl = $('typed');
+  const caret = $('caret');
+  const pinsLayer = $('pinsLayer');
+  const ta = $('input');
+  const thumbsEl = $('thumbs');
+  const railEmpty = $('railEmpty');
+  const railCount = $('railCount');
+  const exportAll = $('exportAll');
+  const pullBtn = $('pullBtn');
+  const sheetPaper = sheet.querySelector('.sheet-paper');
+  const rulesEl = sheet.querySelector('.rules');
+  const marginLineEl = sheet.querySelector('.margin-line');
+
+  const mctx = document.createElement('canvas').getContext('2d');
+
+  /* ---------- настройки шрифта ---------- */
+
+  const FONT_DEFAULTS = {
+    family: 'courier',
+    scale: 1,
+    weight: 700,
+    color: '#1c1926',
+    rough: true,
+  };
+
+  function loadCfg(key, defaults, sanitize) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const merged = Object.assign({}, defaults, JSON.parse(raw));
+        return sanitize ? sanitize(merged) : merged;
+      }
+    } catch (e) { /* localStorage может быть недоступен */ }
+    return Object.assign({}, defaults);
+  }
+
+  function saveCfg(key, cfg) {
+    try { localStorage.setItem(key, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  function hexToRgb(hex) {
+    const h = String(hex || '').replace('#', '');
+    const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+    if (!isFinite(n)) return { r: 0, g: 0, b: 0 };
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function sanitizeFontCfg(c) {
+    if (!FONT_CHOICES[c.family]) c.family = FONT_DEFAULTS.family;
+    c.scale = [0.85, 1, 1.18].includes(Number(c.scale)) ? Number(c.scale) : 1;
+    c.weight = Number(c.weight) === 400 ? 400 : 700;
+    if (!/^#[0-9a-f]{6}$/i.test(c.color || '')) c.color = FONT_DEFAULTS.color;
+    c.rough = !!c.rough;
+    return c;
+  }
+
+  // прежние общие настройки — используются только для старых проектов, где своих ещё нет
+  const LEGACY_FONT = loadCfg('typewriter.font.v2', FONT_DEFAULTS, sanitizeFontCfg);
+  const fontCfg = Object.assign({}, FONT_DEFAULTS, LEGACY_FONT);
+
+  /* ---------- настройки линейки ---------- */
+
+  const RULE_DEFAULTS = {
+    on: true,
+    type: 'lines',
+    step: 1,
+    color: '#485e96',
+    opacity: 0.15,
+    width: 1,
+    margin: true,
+  };
+
+  function sanitizeRuleCfg(c) {
+    c.on = !!c.on;
+    c.margin = !!c.margin;
+    c.type = ['lines', 'grid', 'dots'].includes(c.type) ? c.type : 'lines';
+    c.step = [0.5, 1, 2].includes(Number(c.step)) ? Number(c.step) : 1;
+    c.width = [1, 1.5, 2.5].includes(Number(c.width)) ? Number(c.width) : 1;
+    c.opacity = Math.max(0.05, Math.min(0.6, Number(c.opacity) || 0.15));
+    if (!/^#[0-9a-f]{6}$/i.test(c.color || '')) c.color = RULE_DEFAULTS.color;
+    return c;
+  }
+
+  const LEGACY_RULES = loadCfg('typewriter.rules.v1', RULE_DEFAULTS, sanitizeRuleCfg);
+  const ruleCfg = Object.assign({}, RULE_DEFAULTS, LEGACY_RULES);
+
+  /* ---------- структура страницы (поля, интервал, абзацный отступ) ---------- */
+
+  const LAYOUT_DEFAULTS = {
+    padLeft: 0.07,
+    padRight: 0.07,
+    padTop: 0.075,
+    padBottom: 0.07,
+    lineHeight: 1.6,
+    indent: 0,
+  };
+
+  function sanitizeLayoutCfg(c) {
+    const num = (v, def, min, max) => {
+      const n = Number(v);
+      return isFinite(n) ? Math.max(min, Math.min(max, n)) : def;
+    };
+    c.padLeft = num(c.padLeft, LAYOUT_DEFAULTS.padLeft, 0.03, 0.24);
+    c.padRight = num(c.padRight, LAYOUT_DEFAULTS.padRight, 0.03, 0.24);
+    c.padTop = num(c.padTop, LAYOUT_DEFAULTS.padTop, 0.03, 0.24);
+    c.padBottom = num(c.padBottom, LAYOUT_DEFAULTS.padBottom, 0.03, 0.24);
+    c.lineHeight = num(c.lineHeight, LAYOUT_DEFAULTS.lineHeight, 1.1, 2.4);
+    c.indent = Math.max(0, Math.min(12, Math.round(Number(c.indent) || 0)));
+    return c;
+  }
+
+  const layoutCfg = Object.assign({}, LAYOUT_DEFAULTS);
+
+  // Шрифт, линейка и структура страницы хранятся в каждом проекте отдельно
+  function loadProjectTextSettings(p) {
+    const f = sanitizeFontCfg(Object.assign({}, FONT_DEFAULTS, (p && p.font && typeof p.font === 'object') ? p.font : LEGACY_FONT));
+    const r = sanitizeRuleCfg(Object.assign({}, RULE_DEFAULTS, (p && p.rules && typeof p.rules === 'object') ? p.rules : LEGACY_RULES));
+    const l = sanitizeLayoutCfg(Object.assign({}, LAYOUT_DEFAULTS, (p && p.layout && typeof p.layout === 'object') ? p.layout : LAYOUT_DEFAULTS));
+    Object.assign(fontCfg, f);
+    Object.assign(ruleCfg, r);
+    Object.assign(layoutCfg, l);
+  }
+
+  function persistProjectTextSettings() {
+    if (!activeProject) return;
+    activeProject.font = Object.assign({}, fontCfg);
+    activeProject.rules = Object.assign({}, ruleCfg);
+    activeProject.layout = Object.assign({}, layoutCfg);
+    activeProject.updatedAt = Date.now();
+    if (activeProject.id) scheduleSave();
+  }
+
+  function fontStack() {
+    return FONT_CHOICES[fontCfg.family] || FONT_CHOICES.courier;
+  }
+
+  function fontCss(px) {
+    return `${fontCfg.weight} ${px}px ${fontStack()}`;
+  }
+
+  function applyFontStyle() {
+    stage.style.setProperty('--font-stack', fontStack());
+    stage.style.setProperty('--font-weight', String(fontCfg.weight));
+    stage.style.setProperty('--ink-color', fontCfg.color);
+  }
+
+  function ruleRgba(alphaMul = 1) {
+    const { r, g, b } = hexToRgb(ruleCfg.color);
+    const a = Math.min(0.9, ruleCfg.opacity * alphaMul);
+    return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+  }
+
+  function applyPaperStyle() {
+    if (!geo) return;
+    const col = ruleRgba(1);
+    const thick = ruleCfg.width;
+    const stepPx = geo.lh * ruleCfg.step;
+
+    if (!ruleCfg.on) {
+      rulesEl.style.backgroundImage = 'none';
+      marginLineEl.style.display = 'none';
+      return;
+    }
+
+    if (ruleCfg.type === 'dots') {
+      const dotR = Math.max(0.9, geo.fs * 0.045 * (ruleCfg.width >= 1.5 ? 1.35 : 1));
+      const c2 = ruleRgba(1.35);
+      rulesEl.style.backgroundImage = `radial-gradient(circle at 50% 50%, ${c2} 0, ${c2} ${dotR.toFixed(2)}px, transparent ${(dotR + 0.7).toFixed(2)}px)`;
+      rulesEl.style.backgroundSize = `${geo.cw.toFixed(2)}px ${stepPx.toFixed(2)}px`;
+    } else {
+      const h = `repeating-linear-gradient(to bottom, transparent 0, transparent ${(stepPx - thick).toFixed(2)}px, ${col} ${(stepPx - thick).toFixed(2)}px, ${col} ${stepPx.toFixed(2)}px)`;
+      if (ruleCfg.type === 'grid') {
+        const v = `repeating-linear-gradient(to right, transparent 0, transparent ${(geo.cw - thick).toFixed(2)}px, ${col} ${(geo.cw - thick).toFixed(2)}px, ${col} ${geo.cw.toFixed(2)}px)`;
+        rulesEl.style.backgroundImage = `${h}, ${v}`;
+      } else {
+        rulesEl.style.backgroundImage = h;
+      }
+      rulesEl.style.backgroundSize = 'auto';
+    }
+
+    marginLineEl.style.display = ruleCfg.margin ? '' : 'none';
+    marginLineEl.style.background = ruleRgba(1.9);
+  }
+
+  let geo = null;
+  let slotY = 0;
+  let caretTop = 0;
+  let layout = null;
+  let curPage = 0;
+  let curLine = 0;
+  let lastCompleted = -1;
+  let prevValue = '';
+  let lastKeyClick = -1000;
+  let soundOn = true;
+
+  /* ---------- проекты ---------- */
+
+  const PROJECTS_KEY = 'typewriter.projects.v1';
+  const COVER_PRESETS = ['paper', 'ink', 'kraft', 'blueprint', 'olive'];
+  const PROJECT_STATUSES = ['new', 'active', 'paused', 'done'];
+  const STATUS_LABELS = {
+    ru: { new: 'Новый', active: 'В работе', paused: 'На паузе', done: 'Закончен' },
+    en: { new: 'New', active: 'In progress', paused: 'On hold', done: 'Finished' },
+  };
+  const STATUS_STAMP_COLORS = {
+    new: '#3a72c4', active: '#c43d2e', paused: '#b3761a', done: '#2f8a55',
+  };
+  function statusLabel(id) {
+    const s = PROJECT_STATUSES.includes(id) ? id : 'new';
+    return (STATUS_LABELS[lang] && STATUS_LABELS[lang][s]) || STATUS_LABELS.ru[s];
+  }
+  function applyStampToEl(el, status) {
+    if (!el) return;
+    const s = PROJECT_STATUSES.includes(status) ? status : 'new';
+    el.className = 'cover-stamp show stamp-' + s;
+    el.textContent = statusLabel(s);
+  }
+
+  /* ---------- шаблоны проекта (выбираются при создании) ---------- */
+
+  const PROJECT_TEMPLATES = {
+    // свободный — текущий стиль приложения, не меняется
+    free: {
+      name: { ru: 'Свободный', en: 'Free' },
+      desc: { ru: 'Текущий свободный стиль: как раньше — свой шрифт, линейка и поля.', en: 'The current free style: same font, rules and margins as before.' },
+      cover: 'paper',
+      font: { family: 'courier', scale: 1, weight: 700, color: '#1c1926', rough: true },
+      rules: { on: true, type: 'lines', step: 1, color: '#485e96', opacity: 0.15, width: 1, margin: true },
+      layout: { padLeft: 0.07, padRight: 0.07, padTop: 0.075, padBottom: 0.07, lineHeight: 1.6, indent: 0 },
+    },
+    // рукопись: 12 pt, поля 1 дюйм, двойной интервал, абзацный отступ 0,5 дюйма (Shunn)
+    book: {
+      name: { ru: 'Книга', en: 'Book' },
+      desc: { ru: 'Рукопись: шрифт 12 pt, поля 1 дюйм, двойной интервал, абзац с отступом 0,5 дюйма.', en: 'Manuscript: 12 pt type, 1-inch margins, double spacing, 0.5-inch paragraph indent.' },
+      cover: 'ink',
+      font: { family: 'courier', scale: 0.85, weight: 400, color: '#1c1926', rough: false },
+      rules: { on: false, type: 'lines', step: 1, color: '#485e96', opacity: 0.15, width: 1, margin: true },
+      layout: { padLeft: 0.121, padRight: 0.121, padTop: 0.121, padBottom: 0.121, lineHeight: 2.0, indent: 5 },
+    },
+    // сценарий: Courier 12 pt, слева 1,5 дюйма, справа/сверху/снизу 1 дюйм, одинарный интервал
+    script: {
+      name: { ru: 'Сценарий', en: 'Screenplay' },
+      desc: { ru: 'Сценарий: Courier 12 pt, слева 1,5″, остальные поля 1″, одинарный интервал, без линеек.', en: 'Screenplay: Courier 12 pt, 1.5″ left margin, 1″ other margins, single spacing, no rules.' },
+      cover: 'blueprint',
+      font: { family: 'courier', scale: 0.85, weight: 400, color: '#1c1926', rough: false },
+      rules: { on: false, type: 'lines', step: 1, color: '#485e96', opacity: 0.15, width: 1, margin: true },
+      layout: { padLeft: 0.181, padRight: 0.121, padTop: 0.121, padBottom: 0.121, lineHeight: 1.2, indent: 0 },
+    },
+    // заметки: компактный шрифт, тетрадная линейка с полем, поля 0,7–0,8 дюйма
+    note: {
+      name: { ru: 'Заметка', en: 'Note' },
+      desc: { ru: 'Заметки: компактный шрифт, линейка с полем слева, полуторный интервал, без абзацного отступа.', en: 'Notes: compact type, ruled lines with a left margin, 1.5 spacing, no paragraph indent.' },
+      cover: 'kraft',
+      font: { family: 'robotomono', scale: 0.85, weight: 400, color: '#1c1926', rough: false },
+      rules: { on: true, type: 'lines', step: 1, color: '#485e96', opacity: 0.22, width: 1, margin: true },
+      layout: { padLeft: 0.08, padRight: 0.07, padTop: 0.07, padBottom: 0.07, lineHeight: 1.5, indent: 0 },
+    },
+    // стихи: 12 pt, поля 1 дюйм, построчно, одинарный интервал, без линеек и отступа
+    poetry: {
+      name: { ru: 'Стихи', en: 'Poetry' },
+      desc: { ru: 'Стихи: шрифт 12 pt, поля 1 дюйм, построчно, одинарный интервал, без линеек.', en: 'Poetry: 12 pt type, 1-inch margins, line breaks kept, single spacing, no rules.' },
+      cover: 'olive',
+      font: { family: 'courier', scale: 0.85, weight: 400, color: '#1c1926', rough: false },
+      rules: { on: false, type: 'lines', step: 1, color: '#485e96', opacity: 0.15, width: 1, margin: true },
+      layout: { padLeft: 0.121, padRight: 0.121, padTop: 0.121, padBottom: 0.121, lineHeight: 1.35, indent: 0 },
+    },
+  };
+
+  function templateId(id) {
+    return PROJECT_TEMPLATES[id] ? id : 'free';
+  }
+  function templateLabel(id) {
+    const tid = templateId(id);
+    return PROJECT_TEMPLATES[tid].name[lang] || PROJECT_TEMPLATES[tid].name.ru;
+  }
+  function templateDesc(id) {
+    const tid = templateId(id);
+    return PROJECT_TEMPLATES[tid].desc[lang] || PROJECT_TEMPLATES[tid].desc.ru;
+  }
+  function templateFont(id) {
+    return Object.assign({}, FONT_DEFAULTS, PROJECT_TEMPLATES[templateId(id)].font);
+  }
+  function templateRules(id) {
+    return Object.assign({}, RULE_DEFAULTS, PROJECT_TEMPLATES[templateId(id)].rules);
+  }
+  function templateLayout(id) {
+    return sanitizeLayoutCfg(Object.assign({}, LAYOUT_DEFAULTS, PROJECT_TEMPLATES[templateId(id)].layout));
+  }
+  const PIN_TYPES = ['pin', 'question', 'star', 'check', 'heart', 'flag', 'idea', 'smile'];
+  const PIN_SYMBOLS = { pin: '!', question: '?', star: '★', check: '✓', heart: '♥', flag: '⚑', idea: '⚡', smile: '☺' };
+  const PIN_COLORS = {
+    pin: ['#c94a3d', '#ffffff'],
+    question: ['#3f6fb5', '#ffffff'],
+    star: ['#e2b23c', '#3a2906'],
+    check: ['#3f8a5a', '#ffffff'],
+    heart: ['#b0477f', '#ffffff'],
+    flag: ['#d9772f', '#ffffff'],
+    idea: ['#6b5bd2', '#ffffff'],
+    smile: ['#2f8f9d', '#ffffff'],
+  };
+
+  /* ---------- варианты дизайна (сцена + машинка + бумага) ---------- */
+
+  const THEMES = {
+    wood: {
+      name: 'Мастерская',
+      desc: 'Тёплое дерево, классическая тёмная машинка',
+      desk: '#4b2f22',
+      machine: '#2d2623',
+      paper: '#f8f2e4',
+    },
+    midnight: {
+      name: 'Ночная смена',
+      desc: 'Синий полумрак, тонкая машинка с подсветкой',
+      desk: '#1c2c48',
+      machine: '#182334',
+      paper: '#eff3f8',
+    },
+    baize: {
+      name: 'Библиотека',
+      desc: 'Зелёное сукно и машинка из ореха с латунью',
+      desk: '#234b39',
+      machine: '#4d3521',
+      paper: '#f8f2e2',
+    },
+    studio: {
+      name: 'Светлая студия',
+      desc: 'Светлый чертёжный стол и эмалевая машинка',
+      desk: '#d2c9b8',
+      machine: '#e4ddcf',
+      paper: '#ffffff',
+    },
+    sepia: {
+      name: 'Сепия',
+      desc: 'Старое фото, бронзовая машинка, пожелтевшая бумага',
+      desk: '#5f4228',
+      machine: '#3a2c1c',
+      paper: '#f0e2c6',
+    },
+  };
+  const THEME_KEY = 'typewriter.theme.v1';
+  function loadTheme() {
+    try {
+      const id = localStorage.getItem(THEME_KEY);
+      if (id && THEMES[id]) return id;
+    } catch (e) {}
+    return 'wood';
+  }
+  let themeId = loadTheme();
+  function applyTheme(id) {
+    if (!THEMES[id]) id = 'wood';
+    themeId = id;
+    ['wood', 'midnight', 'baize', 'studio', 'sepia'].forEach((t) => document.body.classList.remove('theme-' + t));
+    document.body.classList.add('theme-' + id);
+  }
+
+  const THEME_EN = {
+    wood: { name: 'Workshop', desc: 'Warm wood, classic dark typewriter' },
+    midnight: { name: 'Night Shift', desc: 'Blue twilight, slim typewriter with a glow' },
+    baize: { name: 'Library', desc: 'Green baize and a walnut typewriter with brass' },
+    studio: { name: 'Light Studio', desc: 'Bright drafting desk and enamel typewriter' },
+    sepia: { name: 'Sepia', desc: 'Old photo, bronze typewriter, aged paper' },
+  };
+
+  /* ============================================================
+     ЯЗЫК ИНТЕРФЕЙСА (RU / EN)
+     ============================================================ */
+
+  const LANG_KEY = 'typewriter.lang.v1';
+  function loadLang() {
+    try {
+      const l = localStorage.getItem(LANG_KEY);
+      if (l === 'en' || l === 'ru') return l;
+    } catch (e) {}
+    return 'ru';
+  }
+  let lang = loadLang();
+
+  const I18N = {
+    ru: {
+      appTitle: 'Манускрипт',
+      sheets: 'Листов: {n}',
+      sheet: 'Лист {n}',
+      openSheetTitle: 'Вернуть лист {n} в машинку для редактирования',
+      deleteSheetTitle: 'Удалить лист {n}',
+      confirmDelSheet: 'Удалить лист {n}?',
+      confirmDelSheetText: 'Лист будет удалён из проекта вместе с текстом на нём. Это действие нельзя отменить.',
+      confirmDelProject: 'Удалить проект «{name}»?\nТекст и листы будут удалены.',
+      coverBtn: 'Настройки проекта',
+      deleteBtn: 'Удалить',
+      deleteProjectTitle: 'Удалить проект',
+      openProjectTitle: 'Открыть проект',
+      projectMeta: 'листов: {s} · знаков: {c}',
+      untitled: 'Без названия',
+      newProject: 'Новый проект',
+      editProject: 'Настройки проекта',
+      createBtn: 'Создать',
+      saveBtn: 'Сохранить',
+      syncNowTxt: 'Синхронизация…',
+      syncDone: 'Синхронизировано: {d}',
+      syncError: 'Ошибка: {e}',
+      syncNever: 'Синхронизация ещё не выполнялась',
+      syncNotConfiguredApp: 'Синхронизация не настроена — проекты хранятся только на этом устройстве.',
+      syncNotConfiguredBrowser: 'Внешняя синхронизация не настроена.',
+      syncWrongCode: 'неверный код доступа',
+      syncUnavailable: 'сервер недоступен',
+      syncHintApp: 'Сервер синхронизации (VPS или ПК в сети) — чтобы проекты были доступны с любого устройства:',
+      syncHintPc: 'Облачный сервер (VPS) — синхронизация из любой точки. Можно не заполнять, если хватает этого компьютера:',
+      timerDone: 'Готово!',
+      timerPause: 'Пауза',
+      timerResume: 'Продолжить',
+      soundOnTxt: 'Звук: вкл',
+      soundOffTxt: 'Звук: выкл',
+      langName: 'Русский',
+    },
+    en: {
+      appTitle: 'Manuscript',
+      sheets: 'Sheets: {n}',
+      sheet: 'Sheet {n}',
+      openSheetTitle: 'Bring sheet {n} back to the typewriter for editing',
+      deleteSheetTitle: 'Delete sheet {n}',
+      confirmDelSheet: 'Delete sheet {n}?',
+      confirmDelSheetText: 'The sheet and its text will be removed from the project. This cannot be undone.',
+      confirmDelProject: 'Delete project "{name}"?\nText and sheets will be deleted.',
+      coverBtn: 'Project settings',
+      deleteBtn: 'Delete',
+      deleteProjectTitle: 'Delete project',
+      openProjectTitle: 'Open project',
+      projectMeta: 'sheets: {s} · chars: {c}',
+      untitled: 'Untitled',
+      newProject: 'New project',
+      editProject: 'Project settings',
+      createBtn: 'Create',
+      saveBtn: 'Save',
+      syncNowTxt: 'Syncing…',
+      syncDone: 'Synced: {d}',
+      syncError: 'Error: {e}',
+      syncNever: 'Not synced yet',
+      syncNotConfiguredApp: 'Sync is not configured — projects are stored on this device only.',
+      syncNotConfiguredBrowser: 'External sync is not configured.',
+      syncWrongCode: 'invalid access code',
+      syncUnavailable: 'server unavailable',
+      syncHintApp: 'Sync server (VPS or a PC on the network) — to access projects from any device:',
+      syncHintPc: 'Cloud server (VPS) — sync from anywhere. Leave empty if this computer is enough:',
+      timerDone: 'Done!',
+      timerPause: 'Pause',
+      timerResume: 'Resume',
+      soundOnTxt: 'Sound: on',
+      soundOffTxt: 'Sound: off',
+      langName: 'English',
+    },
+  };
+
+  function t(key, vars) {
+    let s = (I18N[lang] && I18N[lang][key]) || I18N.ru[key] || key;
+    if (vars) {
+      for (const k of Object.keys(vars)) s = s.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k]));
+    }
+    return s;
+  }
+
+  // Английские переводы статических надписей интерфейса (по исходному русскому тексту)
+  const EN_STATIC = {
+    'ЛИСТЫ': 'SHEETS',
+    'Пока пусто.': 'Empty for now.',
+    'Готовые листы появятся здесь — клик по листу вернёт его в машинку для правки.': 'Finished sheets appear here — click a sheet to bring it back to the typewriter for editing.',
+    'Перетащите лист сюда,': 'Drag a sheet here',
+    'чтобы удалить': 'to delete it',
+    'Скачать PDF': 'Download PDF',
+    'МАНУСКРИПТ · МОДЕЛЬ П': 'MANUSCRIPT · MODEL P',
+    'МАНУСКРИПТ': 'MANUSCRIPT',
+    'Печатай на клавиатуре': 'Type on your keyboard',
+    'Ctrl+Enter — вытащить лист': 'Ctrl+Enter — pull the sheet',
+    'Вытащить лист': 'Pull sheet',
+    '← Проекты': '← Projects',
+    'Таймер': 'Timer',
+    '5 мин': '5 min', '15 мин': '15 min', '25 мин': '25 min', '45 мин': '45 min',
+    'мин': 'min',
+    'Старт': 'Start',
+    'Пауза': 'Pause',
+    'Сброс': 'Reset',
+    'Шрифт': 'Font',
+    'Линейка': 'Ruler',
+    'Настройки печати': 'Print settings',
+    'Оформление листа': 'Sheet style',
+    'Дизайн': 'Design',
+    'Звук: вкл': 'Sound: on',
+    'Закрыть': 'Close',
+    'Системный моно': 'System mono',
+    'Размер': 'Size',
+    'Мельче': 'Smaller',
+    'Обычный': 'Normal',
+    'Крупнее': 'Larger',
+    'Начертание': 'Weight',
+    'Обычное': 'Regular',
+    'Жирное': 'Bold',
+    'Чернила': 'Ink',
+    'Неровность печати (дрожание литер)': 'Rough print (shaky letters)',
+    'Сбросить шрифт': 'Reset font',
+    'Шрифт и линейка сохраняются в каждом проекте отдельно.': 'Font and ruler settings are saved per project.',
+    'Показывать линейку': 'Show ruled lines',
+    'Тип': 'Type',
+    'Клетка': 'Grid',
+    'Точки': 'Dots',
+    'Шаг': 'Spacing',
+    'Чаще (2 на строку)': 'Denser (2 per line)',
+    'По строкам': 'Per line',
+    'Через строку': 'Every other line',
+    'Цвет': 'Color',
+    'Яркость': 'Brightness',
+    'Толщина': 'Thickness',
+    'Тонкая': 'Thin',
+    'Средняя': 'Medium',
+    'Жирная': 'Thick',
+    'Линия поля слева': 'Left margin line',
+    'Сбросить линейку': 'Reset ruler',
+    'Варианты оформления сцены и бумаги. Шрифт, линейка и пометки остаются вашими.': 'Scene and paper design options. Font, ruler and pins stay as you set them.',
+    'Проекты': 'Projects',
+    'Синхронизация': 'Sync',
+    '+ Новый проект': '+ New project',
+    'Проектов пока нет.': 'No projects yet.',
+    'Заведите первый — и машинка готова печатать.': 'Create your first one and the typewriter is ready to type.',
+    'Создать проект': 'Create project',
+    'Новый проект': 'New project',
+    'Статус': 'Status',
+    'Новый': 'New',
+    'В работе': 'In progress',
+    'На паузе': 'On hold',
+    'Закончен': 'Finished',
+    'Шаблон': 'Template',
+    'Книга': 'Book',
+    'Сценарий': 'Screenplay',
+    'Заметка': 'Note',
+    'Стихи': 'Poetry',
+    'Свободный': 'Free',
+    'Загрузить обложку': 'Upload cover',
+    'Убрать фото': 'Remove photo',
+    'Название': 'Title',
+    'Обложку можно загрузить свою или выбрать готовый фон. Она попадёт и в PDF.': 'Upload your own cover or pick a preset background. It will also be included in the PDF.',
+    'Отмена': 'Cancel',
+    'Создать': 'Create',
+    'Этот компьютер хранит проекты локально. Чтобы подключить планшет по Wi‑Fi, введите на нём:': 'This computer stores projects locally. To connect a tablet over Wi‑Fi, enter on it:',
+    'Адрес': 'Address',
+    'Код': 'Code',
+    'Сервер синхронизации (VPS или ПК в сети) — чтобы проекты были доступны с любого устройства:': 'Sync server (VPS or a PC on the network) — to make projects available from any device:',
+    'Адрес сервера': 'Server address',
+    'Код доступа': 'Access code',
+    'Отключить': 'Disable',
+    'Сохранить и синхронизировать': 'Save and sync',
+    'Удалить лист?': 'Delete sheet?',
+    'Лист будет удалён из проекта. Это действие нельзя отменить.': 'The sheet will be deleted from the project. This cannot be undone.',
+    'Удалить': 'Delete',
+    'Настройки приложения': 'App settings',
+    'Настройки': 'Settings',
+    'Язык интерфейса': 'Language',
+    'Освещение': 'Lighting',
+    'Яркость света': 'Light intensity',
+    'Звук печати и колокольчика': 'Typing and bell sounds',
+    'Готово': 'Done',
+    // атрибуты
+    'Напечатанные листы': 'Printed sheets',
+    'Удалить лист': 'Delete sheet',
+    'Пометки на полях': 'Margin pins',
+    'Важно — восклицательный знак': 'Important — exclamation mark',
+    'Вопрос — вопросительный знак': 'Question — question mark',
+    'Ключевое — звёздочка': 'Key point — star',
+    'Готово — галочка': 'Done — check mark',
+    'Нравится — сердечко': 'Like — heart',
+    'Срочно — флажок': 'Urgent — flag',
+    'Идея — молния': 'Idea — lightning',
+    'Настроение — смайлик': 'Mood — smiley',
+    'Вытащить лист (Ctrl+Enter)': 'Pull sheet (Ctrl+Enter)',
+    'К списку проектов': 'Back to projects',
+    'Текущее время': 'Current time',
+    'Оформление листа': 'Sheet style',
+    'Чёрно-синие': 'Blue-black',
+    'Чёрные': 'Black',
+    'Синие': 'Blue',
+    'Сепия': 'Sepia',
+    'Красные': 'Red',
+    'Зелёные': 'Green',
+    'Свой цвет': 'Custom color',
+    'Синий': 'Blue',
+    'Серый': 'Gray',
+    'Зелёный': 'Green',
+    'Красный': 'Red',
+    'Сиреневый': 'Lilac',
+    'Бумага': 'Paper',
+    'Чернила': 'Ink',
+    'Крафт': 'Kraft',
+    'Чертёж': 'Blueprint',
+    'Хаки': 'Khaki',
+    'Например, «Роман»': 'For example, "Novel"',
+    'Поле ввода': 'Input field',
+    'Синхронизация между устройствами': 'Sync between devices',
+    'Настройки приложения': 'App settings',
+  };
+
+  let staticRecords = null;
+  function collectStaticRecords() {
+    const recs = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    let n;
+    while ((n = walker.nextNode())) {
+      const parent = n.parentElement;
+      if (!parent) continue;
+      if (parent.closest('script, style, #typed')) continue;
+      const raw = n.nodeValue;
+      const key = raw.trim();
+      if (!key || !/[А-Яа-яЁё]/.test(key)) continue;
+      recs.push({ node: n, original: raw, key, lead: raw.match(/^\s*/)[0], trail: raw.match(/\s*$/)[0] });
+    }
+    const attrRecs = [];
+    document.querySelectorAll('[title],[placeholder],[aria-label]').forEach((el) => {
+      ['title', 'placeholder', 'aria-label'].forEach((attr) => {
+        const v = el.getAttribute(attr);
+        if (v && /[А-Яа-яЁё]/.test(v)) attrRecs.push({ el, attr, original: v });
+      });
+    });
+    staticRecords = { recs, attrRecs };
+  }
+
+  function applyStaticTranslations() {
+    if (!staticRecords) collectStaticRecords();
+    for (const rec of staticRecords.recs) {
+      const tr = lang === 'en' ? EN_STATIC[rec.key] : null;
+      rec.node.nodeValue = tr != null ? rec.lead + tr + rec.trail : rec.original;
+    }
+    for (const ar of staticRecords.attrRecs) {
+      const tr = lang === 'en' ? EN_STATIC[ar.original.trim()] : null;
+      ar.el.setAttribute(ar.attr, tr != null ? tr : ar.original);
+    }
+    document.documentElement.lang = lang;
+    document.title = t('appTitle');
+  }
+
+  /* ---------- симуляция освещения ---------- */
+
+  const LIGHT_KEY = 'typewriter.lighting.v1';
+  const LIGHT_MODES = {
+    off: { ru: 'Выкл', en: 'Off' },
+    day: { ru: 'Дневной свет', en: 'Daylight' },
+    lamp: { ru: 'Лампа', en: 'Desk lamp' },
+    night: { ru: 'Ночник', en: 'Night light' },
+  };
+  const LIGHT_DEFAULTS = { mode: 'off', intensity: 0.7 };
+
+  function loadLightCfg() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LIGHT_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        const mode = ['off', 'day', 'lamp', 'night'].includes(raw.mode) ? raw.mode : 'off';
+        let intensity = Number(raw.intensity);
+        if (!isFinite(intensity)) intensity = 0.7;
+        intensity = Math.max(0.1, Math.min(1, intensity));
+        return { mode, intensity };
+      }
+    } catch (e) {}
+    return Object.assign({}, LIGHT_DEFAULTS);
+  }
+  let lightCfg = loadLightCfg();
+  function saveLightCfg() {
+    try { localStorage.setItem(LIGHT_KEY, JSON.stringify(lightCfg)); } catch (e) {}
+  }
+
+  let projects = [];
+  let activeProject = null;
+  let hubVisible = true;
+  let saveTimer = 0;
+  let editingId = null;
+  let dlgCover = { type: 'preset', preset: 'paper', image: '' };
+let dlgStatus = 'new';
+let dlgTemplate = 'free';
+
+  /* ============================================================
+     РАЗБИВКА ТЕКСТА НА СТРОКИ И СТРАНИЦЫ
+     ============================================================ */
+
+  function layoutText(text, cols, rows, indentChars) {
+    const firstIndent = Math.max(0, Math.min(cols - 4, Math.round(Number(indentChars) || 0)));
+    const lines = [];
+    let i = 0;
+    const n = text.length;
+
+    while (true) {
+      const lineStart = i;
+      const nl = text.indexOf('\n', i);
+      const paraEnd = nl === -1 ? n : nl;
+
+      if (lineStart === paraEnd) {
+        lines.push({ start: lineStart, end: paraEnd, text: '', indent: 0 });
+      } else {
+        let pos = lineStart;
+        while (pos < paraEnd) {
+          const ind = pos === lineStart ? firstIndent : 0;
+          const avail = Math.max(1, cols - ind);
+          const remaining = paraEnd - pos;
+          if (remaining <= avail) {
+            lines.push({ start: pos, end: paraEnd, text: text.slice(pos, paraEnd), indent: ind });
+            pos = paraEnd;
+            break;
+          }
+          let breakAt = -1;
+          const maxK = Math.min(paraEnd - 1, pos + avail);
+          for (let k = maxK; k > pos; k--) {
+            if (text[k] === ' ') { breakAt = k; break; }
+          }
+          if (breakAt > pos) {
+            lines.push({ start: pos, end: breakAt, text: text.slice(pos, breakAt), indent: ind });
+            pos = breakAt + 1;
+          } else {
+            const end = pos + avail;
+            lines.push({ start: pos, end, text: text.slice(pos, end), indent: ind });
+            pos = end;
+          }
+        }
+      }
+
+      if (nl === -1) break;
+      i = nl + 1;
+    }
+
+    const pages = [];
+    for (let k = 0; k < lines.length; k += rows) {
+      pages.push(lines.slice(k, k + rows));
+    }
+    if (pages.length === 0) pages.push([]);
+    return { lines, pages };
+  }
+
+  function locateCursor(lay, idx) {
+    const lines = lay.lines;
+    let li = 0;
+    for (let k = 0; k < lines.length; k++) {
+      const L = lines[k];
+      if (idx >= L.start && idx <= L.end) { li = k; break; }
+      if (idx > L.end) li = k;
+    }
+    const L = lines[li];
+    const col = Math.max(0, Math.min(L.text.length, idx - L.start));
+    return { li, col };
+  }
+
+  /* ============================================================
+     ГЕОМЕТРИЯ ЛИСТА
+     ============================================================ */
+
+  // Лист — настоящий A4 (210×297, портретный): пропорция 1 : 1.4142.
+  // Крупный: 74% ширины сцены; по мере набора поднимается снизу вверх.
+  function computeGeometry(pw) {
+    mctx.font = fontCss(100);
+    const ratio = (mctx.measureText('М').width / 100) || 0.6;
+    const padL = pw * layoutCfg.padLeft;
+    const padR = pw * layoutCfg.padRight;
+    const padX = padL; // левое поле — для пометок на полях и линии поля
+    const contentW = pw - padL - padR;
+    const ph = pw * A4_RATIO;
+    // базовый кегль соответствует 52 символам в строке; «размер» меняет кегль, колонки и строки
+    const fs = (contentW / (BASE_COLS * ratio)) * fontCfg.scale;
+    const cols = Math.max(18, Math.floor(contentW / (fs * ratio) + 1e-6));
+    const cw = contentW / cols;
+    const lh = fs * layoutCfg.lineHeight;
+    const padTop = pw * layoutCfg.padTop;
+    const padBotTarget = pw * layoutCfg.padBottom;
+    const rows = Math.max(6, Math.floor((ph - padTop - padBotTarget) / lh + 1e-6));
+    const padBot = Math.max(pw * 0.02, ph - padTop - rows * lh);
+    return { pw, ph, padX, padL, padR, padTop, padBot, fs, lh, cw, cols, rows, ratio };
+  }
+
+  function resize() {
+    const sw = stage.clientWidth;
+    const sh = stage.clientHeight;
+    if (!sw || !sh) return;
+
+    const barH = Math.round(Math.max(54, Math.min(86, sh * 0.078)));
+    const slot = sh - barH;
+    const topLimit = 8;
+    const visibleH = slot - topLimit;
+
+    // крупный портретный A4: шире, чем помещается по высоте, поэтому высокий лист
+    // по мере набора поднимается снизу и верхние строки уходят за край экрана
+    const pw = Math.max(220, Math.min(sw * 0.74, visibleH * 1.45 / A4_RATIO, 1000));
+    const g = computeGeometry(pw);
+
+    geo = g;
+    slotY = slot;
+    // строка набора — на K строк выше щели машинки
+    caretTop = slot - g.lh * 1.6;
+
+    const st = stage.style;
+    st.setProperty('--pw', g.pw.toFixed(2) + 'px');
+    st.setProperty('--ph', g.ph.toFixed(2) + 'px');
+    st.setProperty('--padx', g.padX.toFixed(2) + 'px');
+    st.setProperty('--padl', g.padL.toFixed(2) + 'px');
+    st.setProperty('--padr', g.padR.toFixed(2) + 'px');
+    st.setProperty('--padtop', g.padTop.toFixed(2) + 'px');
+    st.setProperty('--padbot', g.padBot.toFixed(2) + 'px');
+    st.setProperty('--fs', g.fs.toFixed(2) + 'px');
+    st.setProperty('--lh', g.lh.toFixed(2) + 'px');
+    st.setProperty('--cw', g.cw.toFixed(3) + 'px');
+    st.setProperty('--cols', String(g.cols));
+    st.setProperty('--rows', String(g.rows));
+    st.setProperty('--barh', barH + 'px');
+
+    applyPaperStyle();
+    render({ noAnim: true, silent: true });
+  }
+
+  /* ============================================================
+     ОТРИСОВКА
+     ============================================================ */
+
+  function hash(n) {
+    let x = Math.imul((n + 1) | 0, 2654435761) >>> 0;
+    x ^= x >>> 15;
+    x = Math.imul(x, 2246822519) >>> 0;
+    x ^= x >>> 13;
+    return (x >>> 0) / 4294967296;
+  }
+
+  function flyOutSheet() {
+    const ghost = sheet.cloneNode(true);
+    ghost.removeAttribute('id');
+    ghost.classList.remove('strike');
+    ghost.classList.add('ghost');
+    ghost.style.transform = sheet.style.transform || 'translate(-50%, 0px)';
+    stage.appendChild(ghost);
+    void ghost.offsetWidth;
+    ghost.classList.add('fly-out');
+    setTimeout(() => ghost.remove(), 560);
+  }
+
+  /* ============================================================
+     ПОМЕТКИ НА ПОЛЯХ (ПИНЫ/СТИКЕРЫ)
+     ============================================================ */
+
+  // Сопоставляет пометки (по символьному якорю) со строками переданного листа
+  function resolveNotesForLines(notes, lines, rows) {
+    const out = [];
+    if (!Array.isArray(notes) || !Array.isArray(lines) || !lines.length) return out;
+    const nLines = Math.min(lines.length, rows);
+    const firstStart = lines[0].start;
+    const lastEnd = lines[nLines - 1].end;
+    for (const note of notes) {
+      if (!note) continue;
+      const a = Number(note.anchor);
+      if (!isFinite(a)) continue;
+      // пометка относится только к своему листу: якорь вне диапазона строк — пропускаем
+      if (a < firstStart || a > lastEnd) continue;
+      let row = -1;
+      for (let r = 0; r < nLines; r++) {
+        if (a >= lines[r].start && a <= lines[r].end) { row = r; break; }
+      }
+      if (row < 0) {
+        for (let r = 0; r < nLines; r++) {
+          if (lines[r].start <= a) row = r; else break;
+        }
+      }
+      if (row < 0) continue;
+      out.push({ row, type: PIN_TYPES.includes(note.type) ? note.type : 'pin', id: note.id });
+    }
+    return out;
+  }
+
+  // Раскладка пометок на листе: несколько на одной строке разводятся по горизонтали
+  function pinPositions(resolved, size, baseX, minX, maxX) {
+    const counts = {};
+    for (const n of resolved) counts[n.row] = (counts[n.row] || 0) + 1;
+    const seen = {};
+    return resolved.map((n) => {
+      const idx = seen[n.row] || 0;
+      seen[n.row] = idx + 1;
+      const off = (idx - (counts[n.row] - 1) / 2) * size * 0.95;
+      let x = baseX + off;
+      x = Math.max(minX, Math.min(maxX, x));
+      return Object.assign({ x }, n);
+    });
+  }
+
+  function renderSheetPins(newLayout, newPage, rows) {
+    if (!pinsLayer) return;
+    pinsLayer.innerHTML = '';
+    if (!activeProject || !Array.isArray(activeProject.notes) || !activeProject.notes.length) return;
+    const pageLines = newLayout.pages[newPage] || [];
+    const resolved = resolveNotesForLines(activeProject.notes, pageLines, rows);
+    if (!resolved.length) return;
+    const size = geo.fs * 0.95;
+    const baseX = geo.padX * 0.42;
+    const minX = size / 2 + 3;
+    const maxX = Math.max(minX, geo.padX - geo.fs * 0.45 - size / 2 - 2);
+    const placed = pinPositions(resolved, size, baseX, minX, maxX);
+    for (const p of placed) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pin sheet-pin pin-type-' + p.type;
+      b.textContent = PIN_SYMBOLS[p.type] || '!';
+      b.title = 'Убрать пометку';
+      b.setAttribute('aria-label', 'Убрать пометку');
+      b.dataset.noteId = p.id;
+      b.style.left = p.x.toFixed(2) + 'px';
+      b.style.top = (geo.padTop + (p.row + 0.5) * geo.lh).toFixed(2) + 'px';
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeNote(p.id);
+      });
+      pinsLayer.appendChild(b);
+    }
+  }
+
+  function removeNote(id) {
+    if (!activeProject || !Array.isArray(activeProject.notes)) return;
+    const before = activeProject.notes.length;
+    activeProject.notes = activeProject.notes.filter((n) => n.id !== id);
+    if (activeProject.notes.length === before) return;
+    activeProject.updatedAt = Date.now();
+    scheduleSave();
+    render({ noAnim: true, silent: true });
+    playClick(0.45, 1.45);
+  }
+
+  function addNoteAtRow(type, row) {
+    if (!activeProject || !layout || !geo) return;
+    if (!PIN_TYPES.includes(type)) return;
+    if (!Array.isArray(activeProject.notes)) activeProject.notes = [];
+    const pageLines = layout.pages[curPage] || [];
+    if (!pageLines.length) return;
+    const r = Math.max(0, Math.min(pageLines.length - 1, row));
+    const anchor = pageLines[r].start;
+    const id = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    activeProject.notes.push({ id, type, anchor });
+    activeProject.updatedAt = Date.now();
+    scheduleSave();
+    ensureAudio();
+    playClick(0.5, 1.55);
+    render({ noAnim: true, silent: true });
+  }
+
+  // Перетаскивание стикера из палитры на поле слева от строки
+  const pinPalette = $('pinPalette');
+  let pinDrag = null;
+
+  function pinRowAtPoint(x, y) {
+    if (!geo || !sheet || !layout) return -1;
+    if (y > slotY + 6) return -1;
+    const rect = sheet.getBoundingClientRect();
+    if (x < rect.left - 26 || x > rect.right + 26) return -1;
+    if (y < rect.top || y > rect.bottom) return -1;
+    const pageLines = layout.pages[curPage] || [];
+    if (!pageLines.length) return -1;
+    const maxRow = pageLines.length - 1;
+    let row = Math.floor((y - rect.top - geo.padTop) / geo.lh);
+    row = Math.max(0, Math.min(maxRow, row));
+    if (y < rect.top + geo.padTop - geo.lh * 0.6) return -1;
+    return row;
+  }
+
+  function updatePinPreview(d) {
+    if (!d) return;
+    if (d.row < 0) {
+      if (d.preview) { d.preview.remove(); d.preview = null; }
+      return;
+    }
+    if (!d.preview) {
+      const el = document.createElement('div');
+      el.className = 'pin sheet-pin drop-preview pin-type-' + d.type;
+      el.textContent = PIN_SYMBOLS[d.type] || '!';
+      pinsLayer.appendChild(el);
+      d.preview = el;
+    }
+    const size = geo.fs * 0.95;
+    const baseX = geo.padX * 0.42;
+    const minX = size / 2 + 3;
+    const maxX = Math.max(minX, geo.padX - geo.fs * 0.45 - size / 2 - 2);
+    const x = Math.max(minX, Math.min(maxX, baseX));
+    d.preview.style.left = x.toFixed(2) + 'px';
+    d.preview.style.top = (geo.padTop + (d.row + 0.5) * geo.lh).toFixed(2) + 'px';
+  }
+
+  function cleanupPinDrag() {
+    const d = pinDrag;
+    if (!d) return;
+    if (d.ghost) d.ghost.remove();
+    if (d.preview) d.preview.remove();
+    document.body.classList.remove('dragging-pin');
+    window.removeEventListener('pointermove', onPinDragMove);
+    window.removeEventListener('pointerup', onPinDragEnd);
+    window.removeEventListener('pointercancel', onPinDragCancel);
+    pinDrag = null;
+  }
+
+  function startPinDrag(e, type) {
+    if (e.button != null && e.button !== 0) return;
+    if (pinDrag) return;
+    closePanel();
+    pinDrag = {
+      type,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      dragging: false,
+      ghost: null,
+      preview: null,
+      row: -1,
+    };
+    window.addEventListener('pointermove', onPinDragMove, { passive: false });
+    window.addEventListener('pointerup', onPinDragEnd);
+    window.addEventListener('pointercancel', onPinDragCancel);
+    e.preventDefault();
+  }
+
+  function onPinDragMove(e) {
+    const d = pinDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (!d.dragging) {
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return;
+      d.dragging = true;
+      const g = document.createElement('div');
+      g.className = 'pin pin-ghost pin-type-' + d.type;
+      g.textContent = PIN_SYMBOLS[d.type] || '!';
+      document.body.appendChild(g);
+      d.ghost = g;
+    }
+    d.ghost.style.left = e.clientX + 'px';
+    d.ghost.style.top = e.clientY + 'px';
+    const row = pinRowAtPoint(e.clientX, e.clientY);
+    if (row !== d.row) {
+      d.row = row;
+      updatePinPreview(d);
+    }
+    e.preventDefault();
+  }
+
+  function onPinDragEnd(e) {
+    const d = pinDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    const wasDragged = d.dragging;
+    const row = d.row >= 0 ? d.row : pinRowAtPoint(e.clientX, e.clientY);
+    const type = d.type;
+    cleanupPinDrag();
+    if (wasDragged && row >= 0) {
+      suppressThumbClickUntil = performance.now() + 400;
+      addNoteAtRow(type, row);
+    }
+  }
+
+  function onPinDragCancel(e) {
+    const d = pinDrag;
+    if (!d || (e && e.pointerId !== d.pointerId)) return;
+    cleanupPinDrag();
+  }
+
+  if (pinPalette) {
+    pinPalette.querySelectorAll('.pin-chip').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => startPinDrag(e, btn.dataset.type));
+    });
+  }
+
+  function render(opts = {}) {
+    if (!geo) return;
+
+    const text = ta.value;
+    const cur = ta.selectionStart == null ? text.length : ta.selectionStart;
+    const rawSelA = ta.selectionStart == null ? 0 : ta.selectionStart;
+    const rawSelB = ta.selectionEnd == null ? rawSelA : ta.selectionEnd;
+    const selFrom = Math.min(rawSelA, rawSelB);
+    const selTo = Math.max(rawSelA, rawSelB);
+    const rowsPerPage = geo.rows;
+    const newLayout = layoutText(text, geo.cols, rowsPerPage, layoutCfg.indent);
+    const loc = locateCursor(newLayout, cur);
+    const curLineObj = newLayout.lines[loc.li];
+    const curIndent = curLineObj ? (curLineObj.indent || 0) : 0;
+    const newPage = Math.floor(loc.li / rowsPerPage);
+    const r = loc.li % rowsPerPage;
+
+    const oldPage = curPage;
+    const oldRow = curLine % rowsPerPage;
+    const pageChanged = newPage !== oldPage;
+    const ff = (opts.freshFrom != null) ? opts.freshFrom : -1;
+    const ft = (opts.freshTo != null) ? opts.freshTo : -1;
+    const stagger = ff >= 0 && (ft - ff) > 1;
+
+    // Смена листа: старый лист «вылетает» вверх, новый появляется снизу
+    if (opts.live && newPage > oldPage && layout) {
+      flyOutSheet();
+      playSheetOut();
+    } else if (opts.live && !pageChanged && r > oldRow) {
+      playLineFeed();
+    }
+
+    layout = newLayout;
+
+    // Строки текущего листа: каждый символ — отдельная «литера»
+    const pageLines = newLayout.pages[newPage] || [];
+    const frag = document.createDocumentFragment();
+    for (const L of pageLines) {
+      const ln = document.createElement('div');
+      ln.className = 'ln';
+      if (L.indent) ln.style.paddingLeft = (L.indent * geo.cw).toFixed(2) + 'px';
+      const t = L.text;
+      for (let k = 0; k < t.length; k++) {
+        const ch = t[k];
+        const gi = L.start + k;
+        const sp = document.createElement('span');
+        sp.className = 'ch';
+        sp.textContent = ch;
+        if (ch !== ' ' && fontCfg.rough) {
+          const rnd = hash(gi);
+          const rnd2 = hash(gi * 31 + 7);
+          sp.style.setProperty('--dy', ((rnd - 0.5) * 1.5).toFixed(2) + 'px');
+          sp.style.setProperty('--inkop', (0.86 + rnd2 * 0.14).toFixed(2));
+          if (rnd > 0.84) sp.style.textShadow = '0.6px 0.5px 0.8px rgba(20, 15, 32, 0.45)';
+        }
+        if (selTo > selFrom && gi >= selFrom && gi < selTo) sp.classList.add('sel');
+        if (ff >= 0 && gi >= ff && gi < ft) {
+          sp.classList.add('fresh');
+          if (stagger) sp.style.animationDelay = Math.min(0.7, (gi - ff) * 0.012).toFixed(3) + 's';
+        }
+        ln.appendChild(sp);
+      }
+      frag.appendChild(ln);
+    }
+    typedEl.replaceChildren(frag);
+    renderSheetPins(newLayout, newPage, rowsPerPage);
+
+    // Каретка
+    const cx = (loc.col + curIndent) * geo.cw;
+    const cy = r * geo.lh + (geo.lh - geo.fs * 1.08) / 2;
+    caret.style.transform = `translate(${cx.toFixed(2)}px, ${cy.toFixed(2)}px)`;
+
+    // Положение листа: строка с кареткой всегда на одном уровне у слота
+    const top = caretTop - geo.padTop - r * geo.lh;
+    if (pageChanged) sheet.classList.add('no-anim');
+    sheet.style.transform = `translate(-50%, ${top.toFixed(2)}px)`;
+    if (pageChanged) {
+      void sheet.offsetWidth;
+      requestAnimationFrame(() => sheet.classList.remove('no-anim'));
+    }
+
+    // Колокольчик у правого края
+    if (opts.live && !pageChanged && ff >= 0 && loc.col + curIndent === geo.cols - 3) {
+      playBell(0.7);
+    }
+
+    curPage = newPage;
+    curLine = loc.li;
+
+    stage.classList.toggle('has-text', text.length > 0);
+
+    updateRail();
+    exportAll.disabled = exportablePages().length === 0;
+  }
+
+  /* ============================================================
+     ЛЕВАЯ ПАНЕЛЬ: ПРЕВЬЮ PDF
+     ============================================================ */
+
+  function pageHasText(p) {
+    return Array.isArray(p) && p.some((L) => L.text.trim() !== '');
+  }
+
+  // Весь документ целиком: все листы, на которых есть текст (для кнопки «Скачать PDF» внизу)
+  function exportablePages() {
+    if (!layout) return [];
+    const out = [];
+    for (let i = 0; i < layout.pages.length; i++) {
+      if (pageHasText(layout.pages[i])) out.push(i);
+    }
+    return out;
+  }
+
+  // Какие листы показывать слева: все, кроме того, что сейчас в машинке
+  function sidebarPageIndices() {
+    if (!layout) return [];
+    const out = [];
+    for (let i = 0; i < layout.pages.length; i++) {
+      if (i === curPage) continue;
+      const lines = layout.pages[i] || [];
+      if (pageHasText(lines) || i < curPage) out.push(i);
+    }
+    return out;
+  }
+
+  let lastRailSig = null;
+  let lastRailPages = [];
+
+  function railSignature(pages) {
+    if (!layout) return '';
+    return pages.map((i) => i + ':' + (layout.pages[i] || []).map((L) => L.text).join('\n')).join('\u0001');
+  }
+
+  function updateRail() {
+    if (!layout) return;
+    const pages = sidebarPageIndices();
+    const sig = railSignature(pages);
+    if (sig !== lastRailSig) {
+      const prev = new Set(lastRailPages);
+      const arrive = new Set();
+      if (lastRailSig !== null) {
+        for (const i of pages) if (!prev.has(i)) arrive.add(i);
+      }
+      rebuildThumbs(pages, arrive);
+      lastRailSig = sig;
+      lastRailPages = pages;
+    }
+    const totalWithText = layout.pages.filter(pageHasText).length;
+    railCount.textContent = t('sheets', { n: totalWithText });
+    railEmpty.style.display = pages.length > 0 ? 'none' : '';
+  }
+
+  function refreshThumbsOnly() {
+    if (!layout || !geo) return;
+    const st = thumbsEl.scrollTop;
+    const pages = sidebarPageIndices();
+    rebuildThumbs(pages, new Set());
+    lastRailSig = railSignature(pages);
+    lastRailPages = pages;
+    thumbsEl.scrollTop = st;
+  }
+
+  // Возвращает лист из левой панели в машинку для редактирования
+  function openPageInMachine(pageIdx) {
+    if (!layout || !geo || !activeProject) return;
+    if (pageIdx === curPage) return;
+    const pageLines = layout.pages[pageIdx];
+    if (!pageLines || !pageLines.length) return;
+    const allLines = layout.lines;
+    const rows = geo.rows;
+    const firstLine = pageIdx * rows;
+    const lastLine = Math.min(allLines.length, (pageIdx + 1) * rows) - 1;
+    let target = allLines[Math.min(lastLine, allLines.length - 1)];
+    for (let k = lastLine; k >= firstLine; k--) {
+      const L = allLines[k];
+      if (L && L.text.trim() !== '') { target = L; break; }
+    }
+    if (!target) return;
+    const pos = Math.max(0, Math.min(ta.value.length, target.end));
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(pos, pos);
+    ensureAudio();
+    playClick(0.55, 1.25);
+    render({ noAnim: true, silent: true });
+  }
+
+  function rebuildThumbs(pages, arrive) {
+    cancelThumbDrag();
+    thumbsEl.innerHTML = '';
+    for (const i of pages) {
+      const thumb = document.createElement('div');
+      thumb.className = 'thumb' + (arrive && arrive.has(i) ? ' arrive' : '');
+      thumb.dataset.page = String(i);
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'thumb-open';
+      openBtn.title = t('openSheetTitle', { n: i + 1 });
+
+      const thumbNotes = activeProject && Array.isArray(activeProject.notes)
+        ? resolveNotesForLines(activeProject.notes, layout.pages[i] || [], geo.rows)
+        : [];
+      const cv = renderPageCanvas(layout.pages[i], 420, thumbNotes);
+      openBtn.appendChild(cv);
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const label = document.createElement('span');
+      label.textContent = t('sheet', { n: i + 1 });
+      const editIco = document.createElement('span');
+      editIco.className = 'dl';
+      editIco.textContent = '✎';
+      meta.append(label, editIco);
+      openBtn.appendChild(meta);
+
+      openBtn.addEventListener('click', () => {
+        if (performance.now() < suppressThumbClickUntil) return;
+        openPageInMachine(i);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'thumb-del';
+      delBtn.title = t('deleteSheetTitle', { n: i + 1 });
+      delBtn.setAttribute('aria-label', t('deleteSheetTitle', { n: i + 1 }));
+      delBtn.textContent = '×';
+      delBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        requestDeletePage(i);
+      });
+
+      thumb.append(openBtn, delBtn);
+      thumb.addEventListener('pointerdown', (e) => startThumbDrag(e, i, thumb));
+
+      thumbsEl.appendChild(thumb);
+    }
+    if (arrive && arrive.size > 0) {
+      requestAnimationFrame(() => { thumbsEl.scrollTop = thumbsEl.scrollHeight; });
+    }
+  }
+
+  /* ============================================================
+     УДАЛЕНИЕ ЛИСТОВ: КРЕСТИК И ПЕРЕТАСКИВАНИЕ В КОРЗИНУ
+     ============================================================ */
+
+  const trashZone = $('trashZone');
+  const confirmDialog = $('confirmDialog');
+  const confirmTitle = $('confirmTitle');
+  const confirmText = $('confirmText');
+  const confirmOk = $('confirmOk');
+  const confirmCancel = $('confirmCancel');
+
+  let pendingDeleteIdx = -1;
+  let suppressThumbClickUntil = 0;
+  let thumbDrag = null;
+
+  function requestDeletePage(idx) {
+    if (!layout || !geo || idx < 0 || idx >= layout.pages.length || idx === curPage) return;
+    pendingDeleteIdx = idx;
+    confirmTitle.textContent = t('confirmDelSheet', { n: idx + 1 });
+    confirmText.textContent = t('confirmDelSheetText');
+    confirmDialog.classList.add('open');
+    confirmDialog.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeConfirm() {
+    confirmDialog.classList.remove('open');
+    confirmDialog.setAttribute('aria-hidden', 'true');
+    pendingDeleteIdx = -1;
+  }
+
+  // Удаляет завершённый лист idx из текста проекта, сдвигая оставшиеся листы
+  function deletePage(idx) {
+    if (!layout || !geo) return;
+    const rows = geo.rows;
+    const lines = layout.lines;
+    const firstLine = idx * rows;
+    const nextLine = (idx + 1) * rows;
+    const first = lines[firstLine];
+    if (!first) return;
+    const removeStart = first.start;
+    const removeEnd = (nextLine < lines.length) ? lines[nextLine].start : ta.value.length;
+    if (removeEnd <= removeStart) return;
+
+    const oldText = ta.value;
+    const cur = ta.selectionStart == null ? oldText.length : ta.selectionStart;
+    const newText = oldText.slice(0, removeStart) + oldText.slice(removeEnd);
+    // пометки: на удалённом листе убираем, на следующих — сдвигаем
+    if (activeProject && Array.isArray(activeProject.notes)) {
+      const cut = removeEnd - removeStart;
+      activeProject.notes = activeProject.notes.map((n) => {
+        if (n.anchor >= removeEnd) return Object.assign({}, n, { anchor: n.anchor - cut });
+        if (n.anchor >= removeStart) return null;
+        return n;
+      }).filter(Boolean);
+    }
+    let newCur = cur;
+    if (cur >= removeEnd) newCur = cur - (removeEnd - removeStart);
+    else if (cur > removeStart) newCur = removeStart;
+    newCur = Math.max(0, Math.min(newText.length, newCur));
+
+    ta.value = newText;
+    ta.setSelectionRange(newCur, newCur);
+    prevValue = newText;
+    if (activeProject) {
+      activeProject.text = newText;
+      activeProject.updatedAt = Date.now();
+      scheduleSave();
+    }
+    render({ noAnim: true, silent: true });
+    ta.focus({ preventScroll: true });
+  }
+
+  confirmOk.addEventListener('click', () => {
+    const idx = pendingDeleteIdx;
+    closeConfirm();
+    if (idx >= 0) deletePage(idx);
+  });
+  confirmCancel.addEventListener('click', closeConfirm);
+  confirmDialog.addEventListener('click', (e) => { if (e.target === confirmDialog) closeConfirm(); });
+
+  function pointInTrash(x, y) {
+    if (!trashZone) return false;
+    const r = trashZone.getBoundingClientRect();
+    return x >= r.left - 10 && x <= r.right + 10 && y >= r.top - 10 && y <= r.bottom + 10;
+  }
+
+  function startThumbDrag(e, idx, thumbEl) {
+    if (e.button != null && e.button !== 0) return;
+    if (e.target.closest('.thumb-del, .thumb-edit')) return;
+    if (thumbDrag) return;
+    thumbDrag = {
+      idx,
+      thumbEl,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      dragged: false,
+      overTrash: false,
+      ghost: null,
+    };
+    window.addEventListener('pointermove', onThumbDragMove, { passive: false });
+    window.addEventListener('pointerup', onThumbDragEnd);
+    window.addEventListener('pointercancel', onThumbDragCancel);
+  }
+
+  function onThumbDragMove(e) {
+    const d = thumbDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (!d.dragged) {
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 8) return;
+      d.dragged = true;
+      const cvSrc = d.thumbEl.querySelector('canvas');
+      if (!cvSrc) return;
+      const rect = cvSrc.getBoundingClientRect();
+      const ghost = document.createElement('div');
+      ghost.className = 'thumb-ghost';
+      ghost.style.width = rect.width + 'px';
+      const cv = document.createElement('canvas');
+      cv.width = cvSrc.width;
+      cv.height = cvSrc.height;
+      cv.getContext('2d').drawImage(cvSrc, 0, 0);
+      ghost.appendChild(cv);
+      ghost.style.left = (e.clientX - rect.width / 2) + 'px';
+      ghost.style.top = (e.clientY - 20) + 'px';
+      document.body.appendChild(ghost);
+      d.ghost = ghost;
+      d.thumbEl.classList.add('dragging');
+      document.body.classList.add('dragging-page');
+      suppressThumbClickUntil = performance.now() + 600;
+    }
+    if (d.ghost) {
+      const gw = parseFloat(d.ghost.style.width) || 150;
+      d.ghost.style.left = (e.clientX - gw / 2) + 'px';
+      d.ghost.style.top = (e.clientY - 20) + 'px';
+    }
+    const over = pointInTrash(e.clientX, e.clientY);
+    if (over !== d.overTrash) {
+      d.overTrash = over;
+      trashZone.classList.toggle('over', over);
+      if (d.ghost) d.ghost.classList.toggle('over-trash', over);
+    }
+    e.preventDefault();
+  }
+
+  function cleanupThumbDrag() {
+    const d = thumbDrag;
+    if (!d) return;
+    if (d.ghost) d.ghost.remove();
+    if (d.thumbEl) d.thumbEl.classList.remove('dragging');
+    document.body.classList.remove('dragging-page');
+    if (trashZone) trashZone.classList.remove('over');
+    window.removeEventListener('pointermove', onThumbDragMove);
+    window.removeEventListener('pointerup', onThumbDragEnd);
+    window.removeEventListener('pointercancel', onThumbDragCancel);
+    thumbDrag = null;
+  }
+
+  function cancelThumbDrag() {
+    cleanupThumbDrag();
+  }
+
+  function onThumbDragEnd(e) {
+    const d = thumbDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    const wasDragged = d.dragged;
+    const over = d.overTrash || pointInTrash(e.clientX, e.clientY);
+    const idx = d.idx;
+    cleanupThumbDrag();
+    if (wasDragged) {
+      suppressThumbClickUntil = performance.now() + 600;
+      if (over) requestDeletePage(idx);
+    }
+  }
+
+  function onThumbDragCancel(e) {
+    const d = thumbDrag;
+    if (!d || (e && e.pointerId !== d.pointerId)) return;
+    cleanupThumbDrag();
+  }
+
+
+  function renderPageCanvas(lines, canvasW, notesRows) {
+    const g = geo;
+    const s = canvasW / g.pw;
+    const ch = Math.round(g.ph * s);
+    const cv = document.createElement('canvas');
+    cv.width = canvasW;
+    cv.height = ch;
+    const c = cv.getContext('2d');
+
+    c.fillStyle = (THEMES[themeId] && THEMES[themeId].paper) || '#f8f2e4';
+    c.fillRect(0, 0, canvasW, ch);
+
+    // линовка и линия поля
+    if (ruleCfg.on) {
+      const rr = hexToRgb(ruleCfg.color);
+      const baseA = ruleCfg.opacity;
+      const thick = Math.max(0.75, ruleCfg.width * s);
+      const step = ruleCfg.step;
+      const nH = Math.floor(g.rows / step + 1e-6);
+
+      if (ruleCfg.type === 'dots') {
+        const dotCss = Math.max(0.9, g.fs * 0.045 * (ruleCfg.width >= 1.5 ? 1.35 : 1));
+        c.fillStyle = `rgba(${rr.r}, ${rr.g}, ${rr.b}, ${Math.min(0.9, baseA * 1.35).toFixed(3)})`;
+        for (let j = 0; j < nH; j++) {
+          const y = (g.padTop + (j + 0.5) * step * g.lh) * s;
+          for (let k = 0; k < g.cols; k++) {
+            const x = (g.padL + (k + 0.5) * g.cw) * s;
+            c.beginPath();
+            c.arc(x, y, dotCss * s, 0, Math.PI * 2);
+            c.fill();
+          }
+        }
+      } else {
+        c.strokeStyle = `rgba(${rr.r}, ${rr.g}, ${rr.b}, ${baseA.toFixed(3)})`;
+        c.lineWidth = thick;
+        c.lineCap = 'butt';
+        for (let k = 1; k <= nH; k++) {
+          const y = (g.padTop + k * step * g.lh) * s;
+          c.beginPath();
+          c.moveTo(g.padL * s, y);
+          c.lineTo((g.pw - g.padR) * s, y);
+          c.stroke();
+        }
+        if (ruleCfg.type === 'grid') {
+          for (let k = 1; k <= g.cols; k++) {
+            const x = (g.padL + k * g.cw) * s;
+            c.beginPath();
+            c.moveTo(x, g.padTop * s);
+            c.lineTo(x, (g.padTop + g.rows * g.lh) * s);
+            c.stroke();
+          }
+        }
+      }
+
+      if (ruleCfg.margin) {
+        c.strokeStyle = `rgba(${rr.r}, ${rr.g}, ${rr.b}, ${Math.min(0.9, baseA * 1.9).toFixed(3)})`;
+        c.lineWidth = Math.max(0.9, 1 * s);
+        const mx = (g.padL - g.fs * 0.45) * s;
+        c.beginPath();
+        c.moveTo(mx, g.padTop * s);
+        c.lineTo(mx, (g.padTop + g.rows * g.lh) * s);
+        c.stroke();
+      }
+    }
+
+    // пометки на полях слева
+    if (Array.isArray(notesRows) && notesRows.length) {
+      const size = g.fs * s * 0.95;
+      const r = size / 2;
+      const baseX = g.padL * s * 0.42;
+      const minX = r + 3 * s;
+      const maxX = Math.max(minX, (g.padL - g.fs * 0.45) * s - r - 2 * s);
+      const placed = pinPositions(notesRows, size, baseX, minX, maxX);
+      for (const p of placed) {
+        const cy = (g.padTop + (p.row + 0.5) * g.lh) * s;
+        const st = PIN_COLORS[p.type] || PIN_COLORS.pin;
+        c.beginPath();
+        c.arc(p.x, cy, r, 0, Math.PI * 2);
+        c.fillStyle = st[0];
+        c.fill();
+        c.lineWidth = Math.max(0.8, s);
+        c.strokeStyle = 'rgba(0,0,0,0.25)';
+        c.stroke();
+        c.fillStyle = st[1];
+        c.font = `700 ${(size * 0.58).toFixed(2)}px "Segoe UI Symbol", "Segoe UI", sans-serif`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(PIN_SYMBOLS[p.type] || '!', p.x, cy + size * 0.04);
+      }
+    }
+
+    // текст
+    c.fillStyle = fontCfg.color;
+    c.font = fontCss((g.fs * s).toFixed(2));
+    c.textBaseline = 'middle';
+    c.textAlign = 'center';
+    const fontPx = g.fs * s;
+    for (let r = 0; r < lines.length && r < g.rows; r++) {
+      const L = lines[r];
+      if (!L || !L.text) continue;
+      const y = (g.padTop + (r + 0.5) * g.lh) * s + fontPx * 0.03;
+      const ind = L.indent || 0;
+      for (let k = 0; k < L.text.length; k++) {
+        const chx = L.text[k];
+        if (chx === ' ') continue;
+        c.fillText(chx, (g.padL + (ind + k + 0.5) * g.cw) * s, y);
+      }
+    }
+    return cv;
+  }
+
+  /* ============================================================
+     ГЕНЕРАЦИЯ PDF (без внешних библиотек, JPEG-страницы внутри PDF)
+     ============================================================ */
+
+  function buildPdf(jpegs, pw, ph) {
+    const enc = new TextEncoder();
+    const parts = [];
+    let length = 0;
+    const put = (x) => {
+      const b = (typeof x === 'string') ? enc.encode(x) : x;
+      parts.push(b);
+      length += b.length;
+    };
+
+    put('%PDF-1.4\n');
+    put(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+
+    const n = jpegs.length;
+    const total = 2 + n * 3;
+    const offsets = new Array(total + 1).fill(0);
+    const objStart = (id) => { offsets[id] = length; put(id + ' 0 obj\n'); };
+
+    objStart(1);
+    put('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+    const kids = [];
+    for (let i = 0; i < n; i++) kids.push((3 + i * 3) + ' 0 R');
+    objStart(2);
+    put(`<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${n} >>\nendobj\n`);
+
+    for (let i = 0; i < n; i++) {
+      const pageId = 3 + i * 3;
+      const contentId = 4 + i * 3;
+      const imageId = 5 + i * 3;
+      const jpeg = jpegs[i];
+      // A4: альбомные листы — 841.89×595.28 pt, портретные (обложка) — 595.28×841.89 pt
+      const W = jpeg.width > jpeg.height ? 841.89 : 595.28;
+      const H = W * jpeg.height / jpeg.width;
+
+      objStart(pageId);
+      put(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W.toFixed(2)} ${H.toFixed(2)}] ` +
+          `/Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>\nendobj\n`);
+
+      const content = `q ${W.toFixed(2)} 0 0 ${H.toFixed(2)} 0 0 cm /Im0 Do Q\n`;
+      objStart(contentId);
+      put(`<< /Length ${content.length} >>\nstream\n${content}endstream\nendobj\n`);
+
+      objStart(imageId);
+      put(`<< /Type /XObject /Subtype /Image /Width ${jpeg.width} /Height ${jpeg.height} ` +
+          `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.bytes.length} >>\nstream\n`);
+      put(jpeg.bytes);
+      put('\nendstream\nendobj\n');
+    }
+
+    const xref = length;
+    put(`xref\n0 ${total + 1}\n`);
+    put('0000000000 65535 f \n');
+    for (let id = 1; id <= total; id++) {
+      put(String(offsets[id]).padStart(10, '0') + ' 00000 n \n');
+    }
+    put(`trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+
+    const out = new Uint8Array(length);
+    let p = 0;
+    for (const b of parts) { out.set(b, p); p += b.length; }
+    return out;
+  }
+
+  function canvasToJpeg(cv, quality = 0.9) {
+    const b64 = cv.toDataURL('image/jpeg', quality).split(',')[1];
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+    return { bytes, width: cv.width, height: cv.height };
+  }
+
+  function savePdfBytes(pdf, filename) {
+    // Android-приложение: сохраняем PDF через нативный мост в «Загрузки»
+    if (window.AndroidBridge && typeof window.AndroidBridge.savePdf === 'function') {
+      try {
+        let bin = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < pdf.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, pdf.subarray(i, i + chunk));
+        }
+        window.AndroidBridge.savePdf(String(filename || 'mashinka.pdf'), btoa(bin));
+        return;
+      } catch (e) {
+        console.warn('AndroidBridge.savePdf error', e);
+      }
+    }
+    const blob = new Blob([pdf], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 6000);
+  }
+
+  function safeFileName(name) {
+    const s = String(name || 'проект').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ');
+    return s || 'проект';
+  }
+
+  // Полный PDF проекта: обложка + листы
+  async function exportProjectPdf(project, pagesLines, filename) {
+    if (!geo || !project) return;
+    try {
+      const cvCover = await renderCoverCanvas(project, 1240);
+      const jpegs = [canvasToJpeg(cvCover)];
+      for (const lines of pagesLines) {
+        const notes = resolveNotesForLines(project.notes, lines, geo.rows);
+        jpegs.push(canvasToJpeg(renderPageCanvas(lines, 1240, notes)));
+      }
+      savePdfBytes(buildPdf(jpegs), filename);
+    } catch (err) {
+      console.error('PDF error', err);
+    }
+  }
+
+  function loadImage(src) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => rej(new Error('image load error'));
+      img.src = src;
+    });
+  }
+
+  function wrapCanvasText(c, text, maxWidth, maxLines) {
+    const words = text.split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? cur + ' ' + w : w;
+      if (c.measureText(test).width <= maxWidth) {
+        cur = test;
+        continue;
+      }
+      if (!cur) {
+        let part = '';
+        for (const ch of w) {
+          if (part && c.measureText(part + ch).width > maxWidth) { lines.push(part); part = ch; }
+          else part += ch;
+        }
+        cur = part;
+      } else {
+        lines.push(cur);
+        cur = w;
+        if (c.measureText(cur).width > maxWidth) {
+          let part = '';
+          for (const ch of cur) {
+            if (part && c.measureText(part + ch).width > maxWidth) { lines.push(part); part = ch; }
+            else part += ch;
+          }
+          cur = part;
+        }
+      }
+    }
+    if (cur) lines.push(cur);
+    if (!lines.length) lines.push('');
+    if (lines.length > maxLines) {
+      const cut = lines.slice(0, maxLines);
+      cut[maxLines - 1] = cut[maxLines - 1].replace(/.{0,1}$/, '…');
+      return cut;
+    }
+    return lines;
+  }
+
+  // Обложка проекта в PDF (пропорция 3:4)
+  async function renderCoverCanvas(project, canvasW) {
+    const W = canvasW;
+    const H = Math.round(W * 4 / 3);
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const c = cv.getContext('2d');
+    const cover = project.cover || { type: 'preset', preset: 'paper' };
+    const preset = COVER_PRESETS.includes(cover.preset) ? cover.preset : 'paper';
+
+    let fg = '#f1e5cf';
+    let fade = 'rgba(0,0,0,0.58)';
+    let img = null;
+    if (cover.type === 'image' && cover.image) {
+      try { img = await loadImage(cover.image); } catch (e) { img = null; }
+    }
+
+    if (img) {
+      const sc = Math.max(W / img.width, H / img.height);
+      const dw = img.width * sc;
+      const dh = img.height * sc;
+      c.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      fg = '#fff7e9';
+      fade = 'rgba(0,0,0,0.78)';
+    } else if (preset === 'paper') {
+      c.fillStyle = '#f2e9d7';
+      c.fillRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(72, 94, 150, 0.24)';
+      c.lineWidth = Math.max(1, W * 0.0013);
+      const step = W * 0.056;
+      for (let y = H * 0.09; y < H; y += step) {
+        c.beginPath(); c.moveTo(W * 0.09, y); c.lineTo(W * 0.91, y); c.stroke();
+      }
+      fg = '#1c1926';
+      fade = 'rgba(244,236,220,0.92)';
+    } else if (preset === 'kraft') {
+      c.fillStyle = '#b5854f';
+      c.fillRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(60, 35, 15, 0.1)';
+      c.lineWidth = Math.max(1, W * 0.0015);
+      for (let y = 0; y < H; y += W * 0.02) {
+        c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+      }
+      fg = '#2b1a0d';
+      fade = 'rgba(181,133,79,0.92)';
+    } else if (preset === 'blueprint') {
+      c.fillStyle = '#214c7a';
+      c.fillRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(255,255,255,0.12)';
+      c.lineWidth = Math.max(1, W * 0.0012);
+      const st = W * 0.052;
+      for (let x = 0; x <= W; x += st) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+      for (let y = 0; y <= H; y += st) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+      fg = '#e9f2ff';
+      fade = 'rgba(10,30,55,0.78)';
+    } else if (preset === 'olive') {
+      const gr = c.createLinearGradient(0, 0, W, H);
+      gr.addColorStop(0, '#5e6c45'); gr.addColorStop(0.6, '#39432b'); gr.addColorStop(1, '#232a19');
+      c.fillStyle = gr;
+      c.fillRect(0, 0, W, H);
+      fg = '#f3ecd8';
+      fade = 'rgba(20,26,14,0.62)';
+    } else {
+      const gr = c.createLinearGradient(0, 0, W, H);
+      gr.addColorStop(0, '#2b3a54'); gr.addColorStop(0.58, '#151d2c'); gr.addColorStop(1, '#0a0e16');
+      c.fillStyle = gr;
+      c.fillRect(0, 0, W, H);
+      fg = '#f1e5cf';
+      fade = 'rgba(0,0,0,0.55)';
+    }
+
+    // нижнее затемнение под заголовок
+    const g2 = c.createLinearGradient(0, H * 0.25, 0, H);
+    g2.addColorStop(0, 'rgba(0,0,0,0)');
+    g2.addColorStop(1, fade);
+    c.fillStyle = g2;
+    c.fillRect(0, H * 0.25, W, H * 0.75);
+
+    // корешок
+    const spine = c.createLinearGradient(0, 0, W * 0.055, 0);
+    spine.addColorStop(0, 'rgba(0,0,0,0.42)');
+    spine.addColorStop(0.55, 'rgba(255,255,255,0.07)');
+    spine.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = spine;
+    c.fillRect(0, 0, W * 0.055, H);
+
+    // бренд
+    c.fillStyle = fg;
+    c.globalAlpha = 0.7;
+    c.textAlign = 'left';
+    c.textBaseline = 'top';
+    c.font = `700 ${Math.round(W * 0.022)}px "Courier New", Courier, monospace`;
+    c.fillText(lang === 'en' ? 'M A N U S C R I P T' : 'М А Н У С К Р И П Т', W * 0.085, H * 0.06);
+    c.globalAlpha = 1;
+
+    // заголовок
+    const title = String(project.name || 'Без названия').trim() || 'Без названия';
+    const maxTextW = W * 0.82;
+    let fontSize = Math.round(W * 0.078);
+    let lines = [title];
+    for (;;) {
+      c.font = `700 ${fontSize}px "Courier New", Courier, monospace`;
+      lines = wrapCanvasText(c, title, maxTextW, 4);
+      if (lines.length <= 4 || fontSize <= W * 0.035) break;
+      fontSize = Math.round(fontSize * 0.9);
+    }
+    const lineH = fontSize * 1.28;
+    c.textBaseline = 'alphabetic';
+    c.fillStyle = fg;
+    c.shadowColor = (preset === 'paper' || preset === 'kraft') && !img ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.45)';
+    c.shadowBlur = W * 0.004;
+    c.shadowOffsetY = W * 0.002;
+    let ty = H * 0.93 - (lines.length - 1) * lineH;
+    for (const ln of lines) {
+      c.fillText(ln, W * 0.085, ty);
+      ty += lineH;
+    }
+    c.shadowColor = 'transparent';
+
+    // печать статуса проекта (небольшая, под углом, в рамке)
+    const stId = PROJECT_STATUSES.includes(project.status) ? project.status : 'new';
+    const stampTxt = statusLabel(stId).toUpperCase();
+    const stampFs = Math.round(W * 0.030);
+    c.save();
+    c.translate(W * 0.76, H * 0.15);
+    c.rotate(-9 * Math.PI / 180);
+    c.font = `700 ${stampFs}px "Courier New", Courier, monospace`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const tw = c.measureText(stampTxt).width + stampFs * 1.1;
+    const th = stampFs * 1.9;
+    c.globalAlpha = 0.86;
+    c.strokeStyle = STATUS_STAMP_COLORS[stId] || STATUS_STAMP_COLORS.new;
+    c.lineWidth = Math.max(2, W * 0.0045);
+    c.strokeRect(-tw / 2, -th / 2, tw, th);
+    const inW = Math.max(1, W * 0.0022);
+    c.lineWidth = inW;
+    c.strokeRect(-tw / 2 + inW * 2.2, -th / 2 + inW * 2.2, tw - inW * 4.4, th - inW * 4.4);
+    c.fillStyle = c.strokeStyle;
+    c.fillText(stampTxt, 0, stampFs * 0.04);
+    c.restore();
+    c.globalAlpha = 1;
+    return cv;
+  }
+
+  /* ============================================================
+     ЗВУК (WebAudio, без файлов)
+     ============================================================ */
+
+  let actx = null;
+  let noiseBuf = null;
+
+  function ensureAudio() {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      actx = new AC();
+      const len = Math.floor(actx.sampleRate * 0.6);
+      noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+
+  // Удар литеры
+  function playClick(vol = 1, pitch = 1, delay = 0) {
+    if (!soundOn) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    const t = ac.currentTime + delay;
+
+    const src = ac.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = (1900 + Math.random() * 1100) * pitch;
+    bp.Q.value = 1.1;
+    const hp = ac.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 600;
+    const g = ac.createGain();
+    const dur = 0.042 + Math.random() * 0.016;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.55 * vol, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp);
+    bp.connect(hp);
+    hp.connect(g);
+    g.connect(ac.destination);
+    src.start(t, Math.random() * 0.05, dur + 0.02);
+
+    const o = ac.createOscillator();
+    o.type = 'triangle';
+    const f0 = (150 + Math.random() * 40) * pitch;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.45, t + 0.04);
+    const g2 = ac.createGain();
+    g2.gain.setValueAtTime(0.28 * vol, t);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    o.connect(g2);
+    g2.connect(ac.destination);
+    o.start(t);
+    o.stop(t + 0.07);
+  }
+
+  // Перевод строки (трещотка каретки)
+  function playLineFeed() {
+    if (!soundOn) return;
+    playClick(0.5, 0.72, 0.01);
+    playClick(0.42, 0.62, 0.065);
+    playClick(0.38, 0.55, 0.12);
+  }
+
+  // Колокольчик
+  function playBell(vol = 1) {
+    if (!soundOn) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const partials = [[2093, 0.16], [3136, 0.07], [4186, 0.035]];
+    for (const [f, a] of partials) {
+      const o = ac.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * vol, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      o.connect(g);
+      g.connect(ac.destination);
+      o.start(t);
+      o.stop(t + 1.0);
+    }
+  }
+
+  // Лист вылетает из машинки
+  function playSheetOut() {
+    if (!soundOn) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const src = ac.createBufferSource();
+    src.buffer = noiseBuf;
+    // никаких loop: берём одноразовый кусок шума и жёстко ограничиваем длительность
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(2600, t);
+    bp.frequency.exponentialRampToValueAtTime(500, t + 0.38);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ac.destination);
+    src.start(t, 0, 0.42);
+    src.stop(t + 0.44);
+    src.onended = () => {
+      try { src.disconnect(); bp.disconnect(); g.disconnect(); } catch (e) {}
+    };
+    playBell(0.8);
+  }
+
+  /* ============================================================
+     ВЗАИМОДЕЙСТВИЕ
+     ============================================================ */
+
+  function jiggle() {
+    sheet.classList.remove('strike');
+    void sheet.offsetWidth;
+    sheet.classList.add('strike');
+  }
+
+  sheetPaper.addEventListener('animationend', (e) => {
+    if (e.animationName === 'jiggle') sheet.classList.remove('strike');
+  });
+
+  // Обработка изменения текста: вычисляем, что именно впечатано
+  function processChange(playSound) {
+    const nv = ta.value;
+    const ov = prevValue;
+    let p = 0;
+    const minLen = Math.min(ov.length, nv.length);
+    while (p < minLen && ov[p] === nv[p]) p++;
+    let s = 0;
+    while (s < minLen - p && ov[ov.length - 1 - s] === nv[nv.length - 1 - s]) s++;
+    const insFrom = p;
+    const insTo = nv.length - s;
+    const inserted = insTo > insFrom;
+
+    if (playSound) {
+      ensureAudio();
+      if (inserted) playClick(0.88, 1);
+      else playClick(0.6, 0.68);
+      jiggle();
+    }
+
+    prevValue = nv;
+    if (activeProject) {
+      activeProject.text = nv;
+      activeProject.updatedAt = Date.now();
+      scheduleSave();
+    }
+    const freshOK = inserted && (insTo - insFrom) <= 40;
+    render({
+      live: true,
+      freshFrom: freshOK ? insFrom : -1,
+      freshTo: freshOK ? insTo : -1,
+    });
+  }
+
+  function insertText(str) {
+    const s = ta.selectionStart;
+    const e = ta.selectionEnd;
+    ta.setRangeText(str, s, e, 'end');
+    processChange(true);
+  }
+
+  // Ctrl+A в машинке: выделяем весь текст текущего листа (видно подсветкой на бумаге)
+  function selectCurrentPage() {
+    if (!layout || !geo) return;
+    const rows = geo.rows;
+    const lines = layout.lines;
+    const firstLine = curPage * rows;
+    const lastLine = Math.min(lines.length, (curPage + 1) * rows) - 1;
+    const first = lines[firstLine];
+    if (!first) return;
+    // конец выделения — конец последней непустой строки листа,
+    // чтобы пустые строки до конца листа (разделитель страниц) сохранялись
+    let lastContent = null;
+    for (let k = lastLine; k >= firstLine; k--) {
+      const L = lines[k];
+      if (L && L.text.trim() !== '') { lastContent = L; break; }
+    }
+    if (!lastContent) return;
+    const start = first.start;
+    const end = Math.max(start, lastContent.end);
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(start, end);
+    render({ noAnim: true, silent: true });
+  }
+
+  // Вытащить лист: досрочно завершает текущий лист и начинает новый
+  function pullSheet() {
+    const text = ta.value;
+    if (!layout || !geo) return;
+    if (ta.selectionStart !== text.length || ta.selectionEnd !== text.length) {
+      // в машинке сейчас лист, возвращённый из левой панели: «выталкиваем» его и возвращаемся к концу документа
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(text.length, text.length);
+      ensureAudio();
+      playClick(0.5, 0.9);
+      render({ noAnim: true, silent: true });
+      return;
+    }
+    const r = curLine % geo.rows;
+    // пустой лист тоже можно вытащить: он завершится как чистый лист, а снизу выедет новый
+    const k = geo.rows - r;
+    ta.value = text + '\n'.repeat(k);
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    prevValue = ta.value;
+    if (activeProject) {
+      activeProject.text = ta.value;
+      activeProject.updatedAt = Date.now();
+      scheduleSave();
+    }
+    render({ live: true });
+    ta.focus({ preventScroll: true });
+  }
+
+  // Клавиатура
+  window.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (appSettingsDialog && appSettingsDialog.classList.contains('open')) {
+      if (e.key === 'Escape') { e.preventDefault(); closeAppSettings(); }
+      return;
+    }
+    if (confirmDialog.classList.contains('open')) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeConfirm();
+        ta.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (hubVisible) return;
+    const aeNow = document.activeElement;
+    if (aeNow && aeNow !== ta && (aeNow.tagName === 'TEXTAREA' || (aeNow.tagName === 'INPUT' && (aeNow.type === 'text' || aeNow.type === 'search' || aeNow.type === 'number')))) return;
+
+    if (e.key === 'Escape' && panelIsOpen()) {
+      e.preventDefault();
+      closePanel();
+      ta.focus({ preventScroll: true });
+      return;
+    }
+    if (e.key === 'Escape' && timerPanel.classList.contains('open')) {
+      e.preventDefault();
+      closeTimerPanel();
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      ensureAudio();
+      insertText('    ');
+      return;
+    }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      pullSheet();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) {
+      e.preventDefault();
+      selectCurrentPage();
+      return;
+    }
+
+    const ctrlOnly = e.ctrlKey || e.metaKey;
+    if (ctrlOnly || e.altKey) return;
+
+    // Если фокус ушёл на кнопку — возвращаем ввод в поле
+    if (document.activeElement !== ta) {
+      const printable = e.key.length === 1;
+      const editable = printable || e.key === 'Backspace' || e.key === 'Enter';
+      if (!editable) return;
+      e.preventDefault();
+      ta.focus({ preventScroll: true });
+      if (printable) {
+        ensureAudio();
+        playClick(e.key === ' ' ? 1.08 : 0.9, e.key === ' ' ? 1.18 : 1);
+        lastKeyClick = performance.now();
+        jiggle();
+        ta.setRangeText(e.key, ta.selectionStart, ta.selectionEnd, 'end');
+        processChange(false);
+      } else if (e.key === 'Backspace') {
+        ensureAudio();
+        playClick(0.68, 0.7);
+        lastKeyClick = performance.now();
+        jiggle();
+        const s = ta.selectionStart;
+        const en = ta.selectionEnd;
+        if (s !== en) ta.setRangeText('', s, en, 'end');
+        else if (s > 0) ta.setRangeText('', s - 1, s, 'end');
+        processChange(false);
+      } else if (e.key === 'Enter') {
+        ensureAudio();
+        lastKeyClick = performance.now();
+        jiggle();
+        ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end');
+        processChange(false);
+      }
+      return;
+    }
+
+    if (e.key === 'Backspace') {
+      ensureAudio();
+      playClick(0.68, 0.7);
+      lastKeyClick = performance.now();
+      jiggle();
+    } else if (e.key === 'Enter') {
+      ensureAudio();
+      lastKeyClick = performance.now();
+      jiggle();
+    } else if (e.key.length === 1) {
+      ensureAudio();
+      playClick(e.key === ' ' ? 1.08 : 0.9, e.key === ' ' ? 1.18 : 1);
+      lastKeyClick = performance.now();
+      jiggle();
+    }
+  }, true);
+
+  ta.addEventListener('input', (e) => {
+    const isLineBreak = e.inputType === 'insertLineBreak';
+    const now = performance.now();
+    const play = !isLineBreak && (now - lastKeyClick > 45);
+    processChange(play);
+  });
+
+  ta.addEventListener('compositionstart', () => { lastKeyClick = performance.now(); });
+
+  // Стрелки / Home / End / выделение двигают каретку без события input
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement === ta) render({ noAnim: true, silent: true });
+  });
+
+  // Тап/клик по сцене: фокус ввода и постановка каретки по клику на лист
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.rules-panel, .timer-panel, .time-widget')) return;
+    if (e.target.closest('.stage-tools')) {
+      if (!e.target.closest('#printBtn')) closePanel();
+      return;
+    }
+    closePanel();
+    closeTimerPanel();
+    if (e.target.closest('button')) return;
+    e.preventDefault();
+    ensureAudio();
+    ta.focus({ preventScroll: true });
+
+    if (e.target.closest('#sheet') && layout && geo) {
+      const rect = sheet.getBoundingClientRect();
+      const y = e.clientY - rect.top - geo.padTop;
+      const x = e.clientX - rect.left - geo.padL;
+      let r = Math.floor(y / geo.lh);
+      r = Math.max(0, Math.min(geo.rows - 1, r));
+      const li = Math.min(layout.lines.length - 1, curPage * geo.rows + r);
+      const L = layout.lines[li];
+      if (L) {
+        const c = Math.max(0, Math.round(x / geo.cw) - (L.indent || 0));
+        const raw = Math.min(ta.value.length, L.start + Math.min(L.text.length, c));
+        ta.setSelectionRange(raw, raw);
+      }
+    }
+    render({ noAnim: true, silent: true });
+  });
+
+  /* ============================================================
+     ПРОЕКТЫ: ХРАНИЛИЩЕ, ЭКРАН ПРОЕКТОВ, ДИАЛОГ, ОБЛОЖКИ
+     ============================================================ */
+
+  const hub = $('hub');
+  const projectGrid = $('projectGrid');
+  const hubEmpty = $('hubEmpty');
+  const newProjectBtn = $('newProjectBtn');
+  const newProjectBtn2 = $('newProjectBtn2');
+  const projectDialog = $('projectDialog');
+  const dlgTitle = $('dlgTitle');
+  const dlgSaveEl = $('dlgSave');
+  const dlgCancel = $('dlgCancel');
+  const dlgCoverEl = $('dlgCover');
+  const dlgCoverTitle = $('dlgCoverTitle');
+  const dlgCoverStamp = $('dlgCoverStamp');
+  const dlgStatusEl = $('dlgStatus');
+  const dlgTemplateEl = $('dlgTemplate');
+  const dlgTemplateRow = $('dlgTemplateRow');
+  const dlgTemplateHint = $('dlgTemplateHint');
+  const projectNameEl = $('projectName');
+  const coverFileEl = $('coverFile');
+  const coverRemoveEl = $('coverRemove');
+  const coverPresetsEl = $('coverPresets');
+  const backToHubBtn = $('backToHub');
+  const projectLabelEl = $('projectLabel');
+
+  /* ---------- сохранение и синхронизация ---------- */
+
+  // В Android-приложении (?app=1) проекты локально хранятся в localStorage WebView,
+  // в веб-версии на ПК — на локальном сервере (если он запущен), иначе в localStorage.
+  // Дополнительно любой клиент может синхронизироваться с внешним сервером (VPS/ПК в сети).
+  const IS_APP = /[?&]app=1\b/.test(location.search);
+  const API_BASE = IS_APP ? null : ((location.protocol === 'http:' || location.protocol === 'https:') ? '' : 'http://127.0.0.1:4123');
+  const API_PROJECTS = API_BASE === null ? '' : API_BASE + '/api/projects';
+  const API_SYNC = API_BASE === null ? '' : API_BASE + '/api/sync';
+  const API_SYNC_INFO = API_BASE === null ? '' : API_BASE + '/api/sync-info';
+  const SYNC_KEY = 'typewriter.sync.v1';
+  const DELETED_KEY = 'typewriter.deleted.v1';
+
+  let serverMode = false;
+  let serverPushTimer = 0;
+  let serverPushing = false;
+  let serverPushAgain = false;
+  let deletedMap = {};
+  let remoteSyncTimer = 0;
+  let syncRunning = false;
+  let syncQueued = false;
+  let lastSyncAt = 0;
+  let lastSyncError = '';
+
+  function sanitizeProjects(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((p) => p && typeof p.id === 'string').map((p) => {
+      const c = p.cover && typeof p.cover === 'object' ? p.cover : {};
+      const isImg = c.type === 'image' && typeof c.image === 'string' && c.image.slice(0, 5) === 'data:';
+      const notes = Array.isArray(p.notes) ? p.notes.filter((n) => n && typeof n === 'object').map((n, i) => ({
+        id: typeof n.id === 'string' && n.id ? n.id : ('n' + i + '_' + (p.id || '')),
+        type: PIN_TYPES.includes(n.type) ? n.type : 'pin',
+        anchor: Math.max(0, Math.round(Number(n.anchor) || 0)),
+      })) : [];
+      return {
+        id: p.id,
+        name: String(p.name || 'Без названия'),
+        text: typeof p.text === 'string' ? p.text : '',
+        cover: {
+          type: isImg ? 'image' : 'preset',
+          preset: COVER_PRESETS.includes(c.preset) ? c.preset : 'paper',
+          image: isImg ? c.image : '',
+        },
+        notes,
+        status: PROJECT_STATUSES.includes(p.status) ? p.status : 'new',
+        template: templateId(p.template),
+        font: (p.font && typeof p.font === 'object') ? sanitizeFontCfg(Object.assign({}, FONT_DEFAULTS, p.font)) : undefined,
+        rules: (p.rules && typeof p.rules === 'object') ? sanitizeRuleCfg(Object.assign({}, RULE_DEFAULTS, p.rules)) : undefined,
+        layout: (p.layout && typeof p.layout === 'object') ? sanitizeLayoutCfg(Object.assign({}, LAYOUT_DEFAULTS, p.layout)) : undefined,
+        createdAt: Number(p.createdAt) || Date.now(),
+        updatedAt: Number(p.updatedAt) || Number(p.createdAt) || Date.now(),
+      };
+    });
+  }
+
+  function sanitizeDeleted(raw) {
+    const out = {};
+    if (raw && typeof raw === 'object') {
+      for (const k of Object.keys(raw)) {
+        const v = Number(raw[k]);
+        if (k && isFinite(v) && v > 0) out[k] = v;
+      }
+    }
+    return out;
+  }
+
+  function loadDeleted() {
+    try { return sanitizeDeleted(JSON.parse(localStorage.getItem(DELETED_KEY) || '{}')); } catch (e) { return {}; }
+  }
+
+  function loadLocalProjects() {
+    try {
+      const raw = localStorage.getItem(PROJECTS_KEY);
+      if (!raw) return [];
+      return sanitizeProjects(JSON.parse(raw));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveLocalOnly() {
+    try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); } catch (e) {}
+    try { localStorage.setItem(DELETED_KEY, JSON.stringify(deletedMap)); } catch (e) {}
+  }
+
+  function normalizeSyncUrl(u) {
+    let s = String(u || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+    return s.replace(/\/+$/, '');
+  }
+
+  // Сервер синхронизации по умолчанию не задан: приложение работает локально,
+  // пока пользователь сам не укажет адрес и код своего сервера в настройках.
+  const DEFAULT_SYNC = {
+    url: '',
+    token: '',
+  };
+
+  function loadSyncCfg() {
+    try {
+      const stored = localStorage.getItem(SYNC_KEY);
+      if (stored !== null) {
+        const raw = JSON.parse(stored) || {};
+        return { url: normalizeSyncUrl(raw.url || ''), token: String(raw.token || '').trim() };
+      }
+    } catch (e) {
+      return { url: DEFAULT_SYNC.url, token: DEFAULT_SYNC.token };
+    }
+    return { url: DEFAULT_SYNC.url, token: DEFAULT_SYNC.token };
+  }
+
+  let remoteCfg = loadSyncCfg();
+  function saveSyncCfg() {
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify(remoteCfg)); } catch (e) {}
+  }
+  function hasRemoteSync() { return !!(remoteCfg && remoteCfg.url); }
+
+  async function fetchJsonWithTimeout(url, opts, ms) {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(url, Object.assign({ cache: 'no-store', signal: ctrl.signal }, opts || {}));
+      let data = null;
+      try { data = await r.json(); } catch (e) {}
+      if (!r.ok) {
+        const err = new Error('HTTP ' + r.status);
+        err.status = r.status;
+        throw err;
+      }
+      return data;
+    } finally {
+      clearTimeout(to);
+    }
+  }
+
+  // Применяем объединённое состояние: сервер уже слил версии, но ответ мог прийти
+  // на запрос, отправленный ДО последних правок — поэтому локально более свежие
+  // версии проектов и надгробия не затираем, а оставляем и досинхронизируем.
+  function applyMergedState(merged) {
+    if (!merged || typeof merged !== 'object' || !Array.isArray(merged.projects)) return false;
+    const map = new Map();
+    for (const p of sanitizeProjects(merged.projects)) map.set(p.id, p);
+    let localNewer = false;
+    for (const p of projects) {
+      const cur = map.get(p.id);
+      if (!cur || (p.updatedAt || 0) > (cur.updatedAt || 0)) {
+        map.set(p.id, p);
+        localNewer = true;
+      }
+    }
+    const del = sanitizeDeleted(merged.deleted);
+    for (const k of Object.keys(deletedMap)) {
+      const ts = deletedMap[k];
+      if (!del[k] || ts > del[k]) { del[k] = ts; localNewer = true; }
+    }
+    const nextProjects = [];
+    for (const [id, p] of map) {
+      if (del[id] && del[id] >= (p.updatedAt || 0)) continue;
+      if (del[id] && (p.updatedAt || 0) > del[id]) delete del[id];
+      nextProjects.push(p);
+    }
+    const nextDeleted = del;
+
+    const same = JSON.stringify(nextProjects) === JSON.stringify(projects) &&
+                 JSON.stringify(nextDeleted) === JSON.stringify(deletedMap);
+    if (same) {
+      if (localNewer) { if (serverMode) scheduleServerPush(); if (hasRemoteSync()) scheduleRemoteSync(); }
+      return false;
+    }
+
+    projects = nextProjects;
+    deletedMap = nextDeleted;
+    saveLocalOnly();
+    if (localNewer) { if (serverMode) scheduleServerPush(); if (hasRemoteSync()) scheduleRemoteSync(); }
+
+    if (activeProject) {
+      const fresh = projects.find((p) => p.id === activeProject.id);
+      if (!fresh) {
+        activeProject = null;
+        hubVisible = true;
+        closePanel();
+        syncDialog.classList.remove('open');
+        syncDialog.setAttribute('aria-hidden', 'true');
+        projectDialog.classList.remove('open');
+        ta.blur();
+        hub.classList.add('show');
+        renderHub();
+        return true;
+      }
+      activeProject = fresh;
+      projectLabelEl.textContent = fresh.name;
+      if (fresh.text !== ta.value) {
+        ta.value = fresh.text;
+        prevValue = ta.value;
+        const len = ta.value.length;
+        ta.setSelectionRange(len, len);
+        curPage = 0;
+        curLine = 0;
+        lastCompleted = -1;
+        lastRailSig = null;
+        lastRailPages = [];
+        layout = null;
+        resize();
+      }
+    }
+    renderHub();
+    return true;
+  }
+
+  function humanSyncError(e) {
+    const m = String((e && e.message) || e);
+    if (m.indexOf('401') !== -1 || m.indexOf('403') !== -1) return t('syncWrongCode');
+    if (m.indexOf('abort') !== -1 || m.indexOf('Failed to fetch') !== -1 || m.indexOf('NetworkError') !== -1) return t('syncUnavailable');
+    return m;
+  }
+
+  // В Android-приложении HTTP-запрос идёт через нативный мост (WebView из file:// блокирует CORS)
+  function nativeSyncPost(url, token, bodyStr) {
+    return new Promise((resolve, reject) => {
+      try {
+        const id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        window.AndroidBridge.startSync(id, url, token || '', bodyStr);
+        const t0 = Date.now();
+        const iv = setInterval(() => {
+          let res = '';
+          try { res = window.AndroidBridge.pollSync(id); } catch (e) { res = ''; }
+          if (res) {
+            clearInterval(iv);
+            if (res.slice(0, 3) === 'OK\n') {
+              try { resolve(JSON.parse(res.slice(3))); } catch (e) { reject(new Error('bad json')); }
+            } else if (res.slice(0, 2) === 'E:') {
+              const msg = res.slice(2);
+              const m = /HTTP (\d+)/.exec(msg);
+              const err = new Error(m ? ('HTTP ' + m[1]) : msg);
+              if (m) err.status = Number(m[1]);
+              reject(err);
+            } else {
+              reject(new Error('native sync error'));
+            }
+          } else if (Date.now() - t0 > 35000) {
+            clearInterval(iv);
+            reject(new Error('abort timeout'));
+          }
+        }, 120);
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  // Синхронизация с внешним сервером (VPS / ПК в сети)
+  async function syncNow() {
+    const base = remoteCfg.url;
+    if (!base) return false;
+    if (syncRunning) { syncQueued = true; return false; }
+    syncRunning = true;
+    refreshSyncStatusUi();
+    try {
+      if (activeProject) {
+        activeProject.text = ta.value;
+        activeProject.updatedAt = Date.now();
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+        saveLocalOnly();
+      }
+      const payload = JSON.stringify({ projects, deleted: deletedMap });
+      let merged;
+      if (window.AndroidBridge && typeof window.AndroidBridge.startSync === 'function') {
+        merged = await nativeSyncPost(base + '/api/sync', remoteCfg.token, payload);
+      } else {
+        const headers = { 'Content-Type': 'application/json' };
+        if (remoteCfg.token) headers['X-Mashinka-Token'] = remoteCfg.token;
+        merged = await fetchJsonWithTimeout(base + '/api/sync', {
+          method: 'POST',
+          headers,
+          body: payload,
+        }, 20000);
+      }
+      applyMergedState(merged);
+      lastSyncAt = Date.now();
+      lastSyncError = '';
+    } catch (e) {
+      lastSyncError = humanSyncError(e);
+      console.warn('Синхронизация не удалась:', lastSyncError, (e && e.message) || '');
+    } finally {
+      syncRunning = false;
+      refreshSyncStatusUi();
+      if (syncQueued) {
+        syncQueued = false;
+        if (hasRemoteSync()) setTimeout(() => syncNow(), 60);
+      }
+    }
+    return !lastSyncError;
+  }
+
+  function scheduleRemoteSync() {
+    if (!hasRemoteSync() || remoteSyncTimer) return;
+    remoteSyncTimer = setTimeout(() => { remoteSyncTimer = 0; syncNow(); }, 900);
+  }
+
+  // Загрузка: локальный сервер (ПК) + внешняя синхронизация.
+  // Важно: локальное и серверное состояния СЛИВАЮТСЯ (POST /api/sync), а не перезаписываются,
+  // поэтому локальные правки (например, новая обложка) не теряются.
+  async function initPersistence() {
+    if (API_BASE !== null) {
+      try {
+        const health = await fetchJsonWithTimeout(API_BASE + '/api/health', {}, 900);
+        if (health && health.ok) {
+          serverMode = true;
+          const merged = await fetchJsonWithTimeout(API_SYNC, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projects, deleted: deletedMap }),
+          }, 3500);
+          if (merged && Array.isArray(merged.projects)) {
+            const nextProjects = sanitizeProjects(merged.projects);
+            const nextDeleted = sanitizeDeleted(merged.deleted);
+            const changed = JSON.stringify(nextProjects) !== JSON.stringify(projects) ||
+                            JSON.stringify(nextDeleted) !== JSON.stringify(deletedMap);
+            if (changed) {
+              projects = nextProjects;
+              deletedMap = nextDeleted;
+              saveLocalOnly();
+              renderHub();
+            }
+          }
+        }
+      } catch (e) {
+        serverMode = false;
+      }
+    }
+    // автоматическая синхронизация при запуске приложения
+    if (hasRemoteSync()) await syncNow();
+    window.addEventListener('focus', () => {
+      if (hasRemoteSync() && !syncRunning) syncNow();
+    });
+    window.addEventListener('pageshow', () => {
+      if (hasRemoteSync() && !syncRunning) syncNow();
+    });
+    setInterval(() => {
+      if (hasRemoteSync() && !document.hidden && !syncRunning) syncNow();
+    }, 15000);
+  }
+
+  // Сохранение на локальный сервер (ПК-версия)
+  function pushToServer() {
+    if (!serverMode) return;
+    if (serverPushing) { serverPushAgain = true; return; }
+    serverPushing = true;
+    serverPushAgain = false;
+    fetch(API_SYNC, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projects, deleted: deletedMap }),
+    })
+      .then((r) => r.json().then((j) => { if (!r.ok) throw new Error('HTTP ' + r.status); return j; }))
+      .then((merged) => { applyMergedState(merged); })
+      .catch((e) => { console.warn('Сохранение на сервер не удалось:', e); })
+      .finally(() => {
+        serverPushing = false;
+        if (serverPushAgain) { serverPushAgain = false; pushToServer(); }
+      });
+  }
+
+  function scheduleServerPush() {
+    if (!serverMode || serverPushTimer) return;
+    serverPushTimer = setTimeout(() => { serverPushTimer = 0; pushToServer(); }, 100);
+  }
+
+  function saveProjectsNow() {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+    saveLocalOnly();
+    if (serverMode) scheduleServerPush();
+    if (hasRemoteSync()) scheduleRemoteSync();
+  }
+
+  function scheduleSave() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => { saveTimer = 0; saveProjectsNow(); }, 350);
+  }
+
+  function flushActiveProject() {
+    if (!activeProject) return;
+    activeProject.text = ta.value;
+    activeProject.updatedAt = Date.now();
+    saveLocalOnly();
+    if (serverMode) {
+      if (serverPushTimer) { clearTimeout(serverPushTimer); serverPushTimer = 0; }
+      pushToServer();
+    }
+    if (hasRemoteSync() && remoteCfg.token && navigator.sendBeacon) {
+      try {
+        const blob = new Blob([JSON.stringify({ projects, deleted: deletedMap })], { type: 'application/json' });
+        if (blob.size < 60000) {
+          navigator.sendBeacon(remoteCfg.url + '/api/sync?token=' + encodeURIComponent(remoteCfg.token), blob);
+        }
+      } catch (e) {}
+    }
+  }
+
+  function formatDate(ts) {
+    try {
+      const d = new Date(ts);
+      const loc = lang === 'en' ? 'en-GB' : 'ru-RU';
+      return d.toLocaleDateString(loc, { day: 'numeric', month: 'short' }) + ', ' +
+        d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+
+  function projectStats(p) {
+    const cols = geo ? geo.cols : BASE_COLS;
+    const rows = geo ? geo.rows : 28;
+    const lay = layoutText(p.text || '', cols, rows, (p.layout && Number(p.layout.indent)) || 0);
+    return {
+      lay,
+      sheets: lay.pages.filter(pageHasText).length,
+      chars: (p.text || '').length,
+    };
+  }
+
+  function applyCoverStyleToEl(el, cover) {
+    const preset = COVER_PRESETS.includes(cover && cover.preset) ? cover.preset : 'paper';
+    el.classList.remove('cover-image', 'preset-paper', 'preset-ink', 'preset-kraft', 'preset-blueprint', 'preset-olive');
+    el.style.backgroundImage = '';
+    if (cover && cover.type === 'image' && cover.image) {
+      el.classList.add('cover-image');
+      el.style.backgroundImage = 'url("' + cover.image + '")';
+    } else {
+      el.classList.add('preset-' + preset);
+    }
+  }
+
+  function makeCoverEl(project) {
+    const el = document.createElement('div');
+    el.className = 'cover';
+    applyCoverStyleToEl(el, project.cover || { type: 'preset', preset: 'paper' });
+    const brand = document.createElement('span');
+    brand.className = 'cover-brand';
+    brand.textContent = lang === 'en' ? 'MANUSCRIPT' : 'МАНУСКРИПТ';
+    const stamp = document.createElement('span');
+    stamp.className = 'cover-stamp';
+    applyStampToEl(stamp, project.status);
+    const title = document.createElement('span');
+    title.className = 'cover-title';
+    title.textContent = project.name || t('untitled');
+    el.append(brand, stamp, title);
+    return el;
+  }
+
+  function renderHub() {
+    projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    projectGrid.innerHTML = '';
+    const has = projects.length > 0;
+    hubEmpty.classList.toggle('show', !has);
+    projectGrid.style.display = has ? '' : 'none';
+
+    for (const p of projects) {
+      const card = document.createElement('article');
+      card.className = 'project-card';
+      card.dataset.id = p.id;
+
+      const coverWrap = document.createElement('div');
+      coverWrap.className = 'project-cover-wrap';
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'project-open';
+      openBtn.title = t('openProjectTitle');
+      openBtn.appendChild(makeCoverEl(p));
+      openBtn.addEventListener('click', () => openProject(p));
+
+      const bDel = document.createElement('button');
+      bDel.type = 'button';
+      bDel.className = 'project-del';
+      bDel.dataset.act = 'delete';
+      bDel.title = t('deleteProjectTitle');
+      bDel.setAttribute('aria-label', t('deleteProjectTitle'));
+      bDel.addEventListener('click', (e) => { e.stopPropagation(); deleteProject(p); });
+      coverWrap.append(openBtn, bDel);
+
+      const info = document.createElement('div');
+      info.className = 'project-info';
+
+      const nm = document.createElement('div');
+      nm.className = 'project-name';
+      nm.textContent = p.name || t('untitled');
+
+      const st = projectStats(p);
+      const meta1 = document.createElement('div');
+      meta1.className = 'project-meta';
+      meta1.textContent = templateLabel(p.template) + ' · ' + t('projectMeta', { s: st.sheets, c: st.chars });
+      const meta2 = document.createElement('div');
+      meta2.className = 'project-meta';
+      meta2.style.marginTop = '0';
+      meta2.textContent = formatDate(p.updatedAt);
+
+      info.append(nm, meta1, meta2);
+
+      const acts = document.createElement('div');
+      acts.className = 'project-actions';
+
+      const bEdit = document.createElement('button');
+      bEdit.type = 'button';
+      bEdit.dataset.act = 'edit';
+      bEdit.textContent = t('coverBtn');
+      bEdit.addEventListener('click', () => openDialog(p));
+
+      acts.append(bEdit);
+      card.append(coverWrap, info, acts);
+      projectGrid.appendChild(card);
+    }
+  }
+
+  function deleteProject(p) {
+    if (!window.confirm(t('confirmDelProject', { name: p.name }))) return;
+    deletedMap[p.id] = Date.now(); // надгробие, чтобы удаление разошлось на другие устройства
+    projects = projects.filter((x) => x.id !== p.id);
+    saveProjectsNow();
+    renderHub();
+  }
+
+  function openProject(p) {
+    activeProject = p;
+    hubVisible = false;
+    hub.classList.remove('show');
+    projectDialog.classList.remove('open');
+    projectDialog.setAttribute('aria-hidden', 'true');
+    closePanel();
+    projectLabelEl.textContent = p.name;
+    loadProjectTextSettings(p);
+    applyFontStyle();
+    syncFontControls();
+    syncRuleControls();
+
+    ta.value = p.text || '';
+    prevValue = ta.value;
+    const len = ta.value.length;
+    ta.setSelectionRange(len, len);
+    curPage = 0;
+    curLine = 0;
+    lastCompleted = -1;
+    lastRailSig = null;
+    lastRailPages = [];
+    layout = null;
+
+    resize();
+    ensureAudio();
+    ta.focus({ preventScroll: true });
+  }
+
+  function backToHub() {
+    flushActiveProject();
+    activeProject = null;
+    hubVisible = true;
+    closePanel();
+    ta.blur();
+    renderHub();
+    hub.classList.add('show');
+    hub.scrollTop = 0;
+  }
+
+  /* ---------- диалог проекта ---------- */
+
+  function updateTemplateHint() {
+    if (dlgTemplateHint) dlgTemplateHint.textContent = templateDesc(dlgTemplate);
+  }
+
+  function refreshDlgPreview() {
+    const title = projectNameEl.value.trim() || t('newProject');
+    dlgCoverTitle.textContent = title;
+    applyCoverStyleToEl(dlgCoverEl, dlgCover);
+    applyStampToEl(dlgCoverStamp, dlgStatus);
+    coverPresetsEl.querySelectorAll('.preset-swatch').forEach((b) => {
+      b.classList.toggle('active', dlgCover.type === 'preset' && b.dataset.preset === (COVER_PRESETS.includes(dlgCover.preset) ? dlgCover.preset : 'paper'));
+    });
+    coverRemoveEl.style.display = (dlgCover.type === 'image' && dlgCover.image) ? '' : 'none';
+    updateTemplateHint();
+  }
+
+  function showDialog() {
+    refreshDlgPreview();
+    projectDialog.classList.add('open');
+    projectDialog.setAttribute('aria-hidden', 'false');
+    setTimeout(() => { try { projectNameEl.focus(); projectNameEl.select(); } catch (e) {} }, 30);
+  }
+
+  function openCreateDialog() {
+    editingId = null;
+    dlgTemplate = 'free';
+    if (dlgTemplateEl) dlgTemplateEl.value = 'free';
+    if (dlgTemplateRow) dlgTemplateRow.style.display = '';
+    dlgCover = { type: 'preset', preset: PROJECT_TEMPLATES[dlgTemplate].cover, image: '' };
+    dlgStatus = 'new';
+    if (dlgStatusEl) dlgStatusEl.value = 'new';
+    projectNameEl.value = '';
+    dlgTitle.textContent = t('newProject');
+    dlgSaveEl.textContent = t('createBtn');
+    showDialog();
+  }
+
+  function openDialog(p) {
+    editingId = p.id;
+    const c = p.cover || {};
+    dlgCover = {
+      type: c.type === 'image' && c.image ? 'image' : 'preset',
+      preset: COVER_PRESETS.includes(c.preset) ? c.preset : 'paper',
+      image: c.image || '',
+    };
+    dlgStatus = PROJECT_STATUSES.includes(p.status) ? p.status : 'new';
+    if (dlgStatusEl) dlgStatusEl.value = dlgStatus;
+    dlgTemplate = templateId(p.template);
+    if (dlgTemplateRow) dlgTemplateRow.style.display = 'none'; // шаблон задаётся только при создании
+    projectNameEl.value = p.name || '';
+    dlgTitle.textContent = t('editProject');
+    dlgSaveEl.textContent = t('saveBtn');
+    showDialog();
+  }
+
+  if (dlgStatusEl) dlgStatusEl.addEventListener('change', () => {
+    dlgStatus = PROJECT_STATUSES.includes(dlgStatusEl.value) ? dlgStatusEl.value : 'new';
+    refreshDlgPreview();
+  });
+
+  if (dlgTemplateEl) dlgTemplateEl.addEventListener('change', () => {
+    dlgTemplate = templateId(dlgTemplateEl.value);
+    // шаблон сразу подставляет обложку (если не загружено своё фото)
+    if (dlgCover.type !== 'image') {
+      dlgCover.type = 'preset';
+      dlgCover.preset = PROJECT_TEMPLATES[dlgTemplate].cover;
+    }
+    refreshDlgPreview();
+  });
+
+  function closeDialog() {
+    projectDialog.classList.remove('open');
+    projectDialog.setAttribute('aria-hidden', 'true');
+    editingId = null;
+  }
+
+  function saveDialog() {
+    const name = projectNameEl.value.trim() || t('newProject');
+    const now = Date.now();
+    const cover = {
+      type: dlgCover.type === 'image' && dlgCover.image ? 'image' : 'preset',
+      preset: COVER_PRESETS.includes(dlgCover.preset) ? dlgCover.preset : 'paper',
+      image: dlgCover.type === 'image' && dlgCover.image ? dlgCover.image : '',
+    };
+
+    if (editingId) {
+      const p = projects.find((x) => x.id === editingId);
+      if (p) {
+        p.name = name;
+        p.cover = cover;
+        p.status = PROJECT_STATUSES.includes(dlgStatus) ? dlgStatus : 'new';
+        p.updatedAt = now;
+        if (activeProject && activeProject.id === p.id) projectLabelEl.textContent = name;
+        saveProjectsNow();
+      }
+      closeDialog();
+      renderHub();
+      return;
+    }
+
+    const p = {
+      id: 'p' + now.toString(36) + Math.random().toString(36).slice(2, 6),
+      name,
+      text: '',
+      cover,
+      notes: [],
+      status: PROJECT_STATUSES.includes(dlgStatus) ? dlgStatus : 'new',
+      template: templateId(dlgTemplate),
+      font: templateFont(dlgTemplate),
+      rules: templateRules(dlgTemplate),
+      layout: templateLayout(dlgTemplate),
+      createdAt: now,
+      updatedAt: now,
+    };
+    projects.push(p);
+    saveProjectsNow();
+    closeDialog();
+    renderHub();
+    openProject(p);
+  }
+
+  newProjectBtn.addEventListener('click', openCreateDialog);
+  newProjectBtn2.addEventListener('click', openCreateDialog);
+  dlgCancel.addEventListener('click', closeDialog);
+  dlgSaveEl.addEventListener('click', saveDialog);
+  projectDialog.addEventListener('click', (e) => { if (e.target === projectDialog) closeDialog(); });
+  projectNameEl.addEventListener('input', refreshDlgPreview);
+  projectNameEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); saveDialog(); }
+  });
+
+  coverPresetsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('.preset-swatch');
+    if (!b) return;
+    dlgCover.preset = b.dataset.preset;
+    dlgCover.type = 'preset';
+    dlgCover.image = '';
+    refreshDlgPreview();
+  });
+
+  coverRemoveEl.addEventListener('click', () => {
+    dlgCover.type = 'preset';
+    dlgCover.image = '';
+    refreshDlgPreview();
+  });
+
+  coverFileEl.addEventListener('change', () => {
+    const file = coverFileEl.files && coverFileEl.files[0];
+    coverFileEl.value = '';
+    if (!file) return;
+    if (!file.type || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxW = 720, maxH = 960;
+          const sc = Math.min(1, maxW / img.width, maxH / img.height);
+          const w = Math.max(1, Math.round(img.width * sc));
+          const h = Math.max(1, Math.round(img.height * sc));
+          const cv = document.createElement('canvas');
+          cv.width = w;
+          cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          dlgCover.type = 'image';
+          dlgCover.image = cv.toDataURL('image/jpeg', 0.82);
+          refreshDlgPreview();
+        } catch (err) {
+          console.warn('Не удалось обработать изображение', err);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  backToHubBtn.addEventListener('click', backToHub);
+  window.addEventListener('pagehide', flushActiveProject);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushActiveProject();
+    else if (hasRemoteSync() && !syncRunning) syncNow();
+  });
+
+  /* ---------- окно синхронизации ---------- */
+
+  const syncDialog = $('syncDialog');
+  const syncBtn = $('syncBtn');
+  const syncCancel = $('syncCancel');
+  const syncSave = $('syncSave');
+  const syncDisable = $('syncDisable');
+  const syncUrlEl = $('syncUrl');
+  const syncTokenEl = $('syncToken');
+  const syncStatusEl = $('syncStatus');
+  const syncPcInfoEl = $('syncPcInfo');
+  const syncPcAddrEl = $('syncPcAddr');
+  const syncPcTokenEl = $('syncPcToken');
+  const syncRemoteHintEl = $('syncRemoteHint');
+
+  function refreshSyncStatusUi() {
+    if (!syncStatusEl) return;
+    let text;
+    if (syncRunning) text = t('syncNowTxt');
+    else if (hasRemoteSync()) {
+      if (lastSyncError) text = t('syncError', { e: lastSyncError });
+      else if (lastSyncAt) text = t('syncDone', { d: formatDate(lastSyncAt) });
+      else text = t('syncNever');
+    } else {
+      text = IS_APP ? t('syncNotConfiguredApp') : t('syncNotConfiguredBrowser');
+    }
+    syncStatusEl.textContent = text;
+    syncStatusEl.classList.toggle('error', !!lastSyncError && !syncRunning);
+    if (syncBtn) syncBtn.title = text;
+  }
+
+  function closeSyncDialog() {
+    syncDialog.classList.remove('open');
+    syncDialog.setAttribute('aria-hidden', 'true');
+  }
+
+  function openSyncDialog() {
+    syncUrlEl.value = remoteCfg.url || '';
+    syncTokenEl.value = remoteCfg.token || '';
+    syncDisable.style.display = hasRemoteSync() ? '' : 'none';
+    syncPcInfoEl.style.display = 'none';
+    syncRemoteHintEl.textContent = IS_APP ? t('syncHintApp') : t('syncHintPc');
+    refreshSyncStatusUi();
+    syncDialog.classList.add('open');
+    syncDialog.setAttribute('aria-hidden', 'false');
+    if (serverMode && !IS_APP && API_SYNC_INFO) {
+      fetchJsonWithTimeout(API_SYNC_INFO, {}, 2000).then((info) => {
+        if (info && info.ok) {
+          const ips = Array.isArray(info.ips) ? info.ips : [];
+          syncPcAddrEl.textContent = ips.length ? ips.map((ip) => ip + ':' + info.port).join(' или ') : ('127.0.0.1:' + info.port);
+          syncPcTokenEl.textContent = info.token || '—';
+          syncPcInfoEl.style.display = '';
+        }
+      }).catch(() => {});
+    }
+  }
+
+  async function saveSyncFromDialog() {
+    remoteCfg = { url: normalizeSyncUrl(syncUrlEl.value), token: syncTokenEl.value.trim() };
+    saveSyncCfg();
+    lastSyncError = '';
+    lastSyncAt = 0;
+    syncDisable.style.display = hasRemoteSync() ? '' : 'none';
+    if (!hasRemoteSync()) { refreshSyncStatusUi(); return; }
+    await syncNow();
+  }
+
+  syncBtn.addEventListener('click', () => { openSyncDialog(); });
+  syncCancel.addEventListener('click', closeSyncDialog);
+  syncDialog.addEventListener('click', (e) => { if (e.target === syncDialog) closeSyncDialog(); });
+  syncSave.addEventListener('click', () => { saveSyncFromDialog(); });
+  syncDisable.addEventListener('click', () => {
+    remoteCfg = { url: '', token: '' };
+    saveSyncCfg();
+    syncUrlEl.value = '';
+    syncTokenEl.value = '';
+    syncDisable.style.display = 'none';
+    lastSyncAt = 0;
+    lastSyncError = '';
+    refreshSyncStatusUi();
+  });
+  syncUrlEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSyncFromDialog(); } });
+  syncTokenEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSyncFromDialog(); } });
+
+  // Esc в диалогах на экране проектов
+  window.addEventListener('keydown', (e) => {
+    if (!hubVisible || e.key !== 'Escape') return;
+    if (appSettingsDialog && appSettingsDialog.classList.contains('open')) { e.preventDefault(); closeAppSettings(); return; }
+    if (syncDialog.classList.contains('open')) { e.preventDefault(); closeSyncDialog(); return; }
+    if (projectDialog.classList.contains('open')) { e.preventDefault(); closeDialog(); }
+  });
+
+  /* ============================================================
+     ПАНЕЛЬ НАСТРОЕК: ШРИФТ И ЛИНЕЙКА
+     ============================================================ */
+
+  const panel = $('settingsPanel');
+  const panelClose = $('panelClose');
+  const printBtn = $('printBtn');
+  const tabButtons = Array.from(panel.querySelectorAll('.rp-tab'));
+  const fontSection = $('fontSection');
+  const rulesSection = $('rulesSection');
+  const themeGrid = $('themeGrid');
+
+  const fontFamilyEl = $('fontFamily');
+  const fontScaleEl = $('fontScale');
+  const fontWeightEl = $('fontWeight');
+  const inkColorsEl = $('inkColors');
+  const inkColorEl = $('inkColor');
+  const fontRoughEl = $('fontRough');
+  const fontResetEl = $('fontReset');
+
+  const ruleOnEl = $('ruleOn');
+  const ruleFieldsEl = $('ruleFields');
+  const ruleTypeEl = $('ruleType');
+  const ruleStepEl = $('ruleStep');
+  const ruleColorsEl = $('ruleColors');
+  const ruleColorEl = $('ruleColor');
+  const ruleOpacityEl = $('ruleOpacity');
+  const ruleOpacityValEl = $('ruleOpacityVal');
+  const ruleWidthEl = $('ruleWidth');
+  const marginOnEl = $('marginOn');
+  const ruleResetEl = $('ruleReset');
+
+  let panelTab = null;
+
+  function setPanelTab(tab) {
+    panelTab = tab;
+    tabButtons.forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    fontSection.classList.toggle('active', tab === 'font');
+    rulesSection.classList.toggle('active', tab === 'rules');
+  }
+
+  function panelIsOpen() { return panel.classList.contains('open'); }
+
+  function openPanel(tab) {
+    if (panelIsOpen()) { closePanel(); return; }
+    setPanelTab(tab || panelTab || 'font');
+    panel.classList.add('open');
+    printBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function closePanel() {
+    if (!panelIsOpen()) return;
+    panel.classList.remove('open');
+    printBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderThemeGrid() {
+    if (!themeGrid) return;
+    themeGrid.innerHTML = '';
+    for (const id of Object.keys(THEMES)) {
+      const t = THEMES[id];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'theme-card' + (id === themeId ? ' active' : '');
+      b.dataset.theme = id;
+
+      const prev = document.createElement('div');
+      prev.className = 'theme-prev';
+      prev.style.background = 'linear-gradient(145deg, ' + t.desk + ' 0%, ' + t.desk + ' 45%, #000 150%)';
+      const miniPaper = document.createElement('span');
+      miniPaper.className = 'tp-paper';
+      miniPaper.style.background = t.paper;
+      const miniMach = document.createElement('span');
+      miniMach.className = 'tp-mach';
+      miniMach.style.background = t.machine;
+      prev.append(miniPaper, miniMach);
+
+      const nm = document.createElement('div');
+      nm.className = 'theme-name';
+      nm.textContent = (lang === 'en' && THEME_EN[id]) ? THEME_EN[id].name : t.name;
+      const ds = document.createElement('div');
+      ds.className = 'theme-desc';
+      ds.textContent = (lang === 'en' && THEME_EN[id]) ? THEME_EN[id].desc : t.desc;
+
+      b.append(prev, nm, ds);
+      b.addEventListener('click', () => {
+        if (themeId === id) return;
+        applyTheme(id);
+        try { localStorage.setItem(THEME_KEY, id); } catch (e) {}
+        renderThemeGrid();
+        refreshThumbsOnly();
+      });
+      themeGrid.appendChild(b);
+    }
+  }
+
+  function syncFontControls() {
+    fontFamilyEl.value = fontCfg.family;
+    fontScaleEl.querySelectorAll('button').forEach((b) => b.classList.toggle('active', Number(b.dataset.scale) === fontCfg.scale));
+    fontWeightEl.querySelectorAll('button').forEach((b) => b.classList.toggle('active', Number(b.dataset.weight) === fontCfg.weight));
+    inkColorsEl.querySelectorAll('.swatch[data-color]').forEach((b) => b.classList.toggle('active', b.dataset.color.toLowerCase() === fontCfg.color.toLowerCase()));
+    inkColorEl.value = fontCfg.color;
+    fontRoughEl.checked = fontCfg.rough;
+  }
+
+  function syncRuleControls() {
+    ruleOnEl.checked = ruleCfg.on;
+    ruleFieldsEl.classList.toggle('disabled', !ruleCfg.on);
+    ruleTypeEl.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.type === ruleCfg.type));
+    ruleStepEl.value = String(ruleCfg.step);
+    ruleWidthEl.value = String(ruleCfg.width);
+    const pct = Math.round(ruleCfg.opacity * 100);
+    ruleOpacityEl.value = String(pct);
+    ruleOpacityValEl.textContent = pct + '%';
+    ruleColorEl.value = ruleCfg.color;
+    ruleColorsEl.querySelectorAll('.swatch[data-color]').forEach((b) => b.classList.toggle('active', b.dataset.color.toLowerCase() === ruleCfg.color.toLowerCase()));
+    marginOnEl.checked = ruleCfg.margin;
+  }
+
+  let fontRaf = 0;
+  function onFontChanged(layoutAffecting) {
+    persistProjectTextSettings();
+    syncFontControls();
+    applyFontStyle();
+    if (layoutAffecting) {
+      if (fontRaf) cancelAnimationFrame(fontRaf);
+      fontRaf = requestAnimationFrame(() => {
+        fontRaf = 0;
+        resize(); // пересчёт кегля, колонок и разбивки на страницы + render()
+        refreshThumbsOnly();
+      });
+    } else {
+      render({ noAnim: true, silent: true });
+      refreshThumbsOnly();
+    }
+  }
+
+  function onRulesChanged() {
+    persistProjectTextSettings();
+    syncRuleControls();
+    applyPaperStyle();
+    refreshThumbsOnly();
+  }
+
+  tabButtons.forEach((b) => b.addEventListener('click', () => setPanelTab(b.dataset.tab)));
+
+  panelClose.addEventListener('mousedown', (e) => e.preventDefault());
+  panelClose.addEventListener('click', () => { closePanel(); ta.focus({ preventScroll: true }); });
+
+  printBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  printBtn.addEventListener('click', () => { ensureAudio(); openPanel(); });
+
+  // шрифт
+  fontFamilyEl.addEventListener('change', () => { fontCfg.family = fontFamilyEl.value; onFontChanged(true); });
+  fontScaleEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-scale]');
+    if (!b) return;
+    fontCfg.scale = Number(b.dataset.scale);
+    onFontChanged(true);
+  });
+  fontWeightEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-weight]');
+    if (!b) return;
+    fontCfg.weight = Number(b.dataset.weight);
+    onFontChanged(true);
+  });
+  inkColorsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('.swatch[data-color]');
+    if (!b) return;
+    fontCfg.color = b.dataset.color;
+    onFontChanged(false);
+  });
+  inkColorEl.addEventListener('input', () => {
+    fontCfg.color = inkColorEl.value;
+    persistProjectTextSettings();
+    stage.style.setProperty('--ink-color', fontCfg.color);
+    syncFontControls();
+  });
+  inkColorEl.addEventListener('change', () => { onFontChanged(false); });
+  fontRoughEl.addEventListener('change', () => { fontCfg.rough = fontRoughEl.checked; onFontChanged(false); });
+  fontResetEl.addEventListener('click', () => { Object.assign(fontCfg, FONT_DEFAULTS); onFontChanged(true); });
+
+  // линейка
+  ruleOnEl.addEventListener('change', () => { ruleCfg.on = ruleOnEl.checked; onRulesChanged(); });
+  ruleTypeEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-type]');
+    if (!b) return;
+    ruleCfg.type = b.dataset.type;
+    onRulesChanged();
+  });
+  ruleStepEl.addEventListener('change', () => { ruleCfg.step = Number(ruleStepEl.value); onRulesChanged(); });
+  ruleWidthEl.addEventListener('change', () => { ruleCfg.width = Number(ruleWidthEl.value); onRulesChanged(); });
+  ruleColorsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('.swatch[data-color]');
+    if (!b) return;
+    ruleCfg.color = b.dataset.color;
+    onRulesChanged();
+  });
+  ruleColorEl.addEventListener('input', () => {
+    ruleCfg.color = ruleColorEl.value;
+    persistProjectTextSettings();
+    syncRuleControls();
+    applyPaperStyle();
+  });
+  ruleColorEl.addEventListener('change', () => { syncRuleControls(); applyPaperStyle(); refreshThumbsOnly(); });
+  ruleOpacityEl.addEventListener('input', () => {
+    ruleCfg.opacity = Number(ruleOpacityEl.value) / 100;
+    ruleOpacityValEl.textContent = Math.round(ruleCfg.opacity * 100) + '%';
+    persistProjectTextSettings();
+    applyPaperStyle();
+  });
+  ruleOpacityEl.addEventListener('change', () => { syncRuleControls(); applyPaperStyle(); refreshThumbsOnly(); });
+  marginOnEl.addEventListener('change', () => { ruleCfg.margin = marginOnEl.checked; onRulesChanged(); });
+  ruleResetEl.addEventListener('click', () => { Object.assign(ruleCfg, RULE_DEFAULTS); onRulesChanged(); });
+
+  /* ============================================================
+     НАСТРОЙКИ ПРИЛОЖЕНИЯ: ЯЗЫК, ОСВЕЩЕНИЕ, ЗВУК
+     ============================================================ */
+
+  const lightingEl = $('lighting');
+  const appSettingsDialog = $('appSettingsDialog');
+  const appSettingsBtn = $('appSettingsBtn');
+  const appSettingsClose = $('appSettingsClose');
+  const langSegEl = $('langSeg');
+  const lightGrid = $('lightGrid');
+  const lightIntensityEl = $('lightIntensity');
+  const lightIntensityValEl = $('lightIntensityVal');
+  const lightIntensityRow = $('lightIntensityRow');
+  const appSoundOnEl = $('appSoundOn');
+
+  function applyLighting() {
+    if (!lightingEl) return;
+    const i = Math.max(0, Math.min(1, Number(lightCfg.intensity) || 0));
+    const m = lightCfg.mode;
+    let bg = 'none';
+    if (m === 'day' && i > 0) {
+      bg = 'radial-gradient(ellipse 80% 70% at 68% 0%, rgba(205,228,255,' + (0.28 * i).toFixed(3) + ') 0%, rgba(205,228,255,0) 62%), linear-gradient(180deg, rgba(200,225,255,' + (0.10 * i).toFixed(3) + ') 0%, rgba(0,0,0,0) 55%)';
+    } else if (m === 'lamp' && i > 0) {
+      bg = 'radial-gradient(ellipse 46% 42% at 28% 0%, rgba(255,196,120,' + (0.50 * i).toFixed(3) + ') 0%, rgba(255,196,120,0) 70%), radial-gradient(ellipse 50% 45% at 78% 0%, rgba(255,205,140,' + (0.20 * i).toFixed(3) + ') 0%, rgba(255,205,140,0) 70%), radial-gradient(ellipse 85% 80% at 45% 45%, rgba(0,0,0,0) 45%, rgba(8,5,3,' + (0.45 * i).toFixed(3) + ') 100%)';
+    } else if (m === 'night' && i > 0) {
+      bg = 'radial-gradient(ellipse 38% 32% at 50% 34%, rgba(255,188,112,' + (0.32 * i).toFixed(3) + ') 0%, rgba(255,188,112,0) 70%), linear-gradient(180deg, rgba(6,10,28,' + (0.35 * i).toFixed(3) + ') 0%, rgba(2,4,12,' + (0.62 * i).toFixed(3) + ') 100%)';
+    }
+    lightingEl.style.background = bg;
+  }
+
+  function updateLightControls() {
+    if (!lightIntensityEl) return;
+    const pct = Math.round(lightCfg.intensity * 100);
+    lightIntensityEl.value = String(pct);
+    lightIntensityValEl.textContent = pct + '%';
+    const off = lightCfg.mode === 'off';
+    lightIntensityEl.disabled = off;
+    if (lightIntensityRow) lightIntensityRow.style.opacity = off ? '0.45' : '';
+  }
+
+  function renderLightGrid() {
+    if (!lightGrid) return;
+    lightGrid.innerHTML = '';
+    for (const id of ['off', 'day', 'lamp', 'night']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'light-card' + (lightCfg.mode === id ? ' active' : '');
+      b.dataset.light = id;
+      const sw = document.createElement('span');
+      sw.className = 'light-swatch';
+      const nm = document.createElement('span');
+      nm.textContent = (LIGHT_MODES[id] && LIGHT_MODES[id][lang]) || LIGHT_MODES[id].ru;
+      b.append(sw, nm);
+      b.addEventListener('click', () => {
+        lightCfg.mode = id;
+        saveLightCfg();
+        applyLighting();
+        renderLightGrid();
+      });
+      lightGrid.appendChild(b);
+    }
+    updateLightControls();
+  }
+
+  function updateLanguageSeg() {
+    if (!langSegEl) return;
+    langSegEl.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.lang === lang));
+  }
+
+  function updateSoundUi() {
+    if (appSoundOnEl) appSoundOnEl.checked = soundOn;
+  }
+
+  function refreshDynamicUiForLanguage() {
+    updateLanguageSeg();
+    renderThemeGrid();
+    renderLightGrid();
+    updateSoundUi();
+    updateTimerUi();
+    refreshSyncStatusUi();
+    if (projectDialog.classList.contains('open')) {
+      dlgTitle.textContent = editingId ? t('editProject') : t('newProject');
+      dlgSaveEl.textContent = editingId ? t('saveBtn') : t('createBtn');
+    }
+    refreshDlgPreview();
+    if (syncDialog.classList.contains('open')) {
+      syncRemoteHintEl.textContent = IS_APP ? t('syncHintApp') : t('syncHintPc');
+    }
+    if (layout) { refreshThumbsOnly(); updateRail(); }
+    renderHub();
+  }
+
+  function setLanguage(newLang) {
+    lang = (newLang === 'en') ? 'en' : 'ru';
+    try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    applyStaticTranslations();
+    refreshDynamicUiForLanguage();
+  }
+
+  function openAppSettings() {
+    closePanel();
+    closeTimerPanel();
+    updateLanguageSeg();
+    renderThemeGrid();
+    renderLightGrid();
+    updateSoundUi();
+    appSettingsDialog.classList.add('open');
+    appSettingsDialog.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeAppSettings() {
+    if (!appSettingsDialog) return;
+    appSettingsDialog.classList.remove('open');
+    appSettingsDialog.setAttribute('aria-hidden', 'true');
+    if (!hubVisible) ta.focus({ preventScroll: true });
+  }
+
+  if (appSettingsBtn) appSettingsBtn.addEventListener('click', openAppSettings);
+  if (appSettingsClose) appSettingsClose.addEventListener('click', closeAppSettings);
+  if (appSettingsDialog) appSettingsDialog.addEventListener('click', (e) => { if (e.target === appSettingsDialog) closeAppSettings(); });
+  if (langSegEl) langSegEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-lang]');
+    if (!b || b.dataset.lang === lang) return;
+    setLanguage(b.dataset.lang);
+  });
+  if (lightIntensityEl) {
+    lightIntensityEl.addEventListener('input', () => {
+      lightCfg.intensity = Math.max(0.1, Math.min(1, Number(lightIntensityEl.value) / 100));
+      lightIntensityValEl.textContent = Math.round(lightCfg.intensity * 100) + '%';
+      applyLighting();
+    });
+    lightIntensityEl.addEventListener('change', saveLightCfg);
+  }
+  if (appSoundOnEl) appSoundOnEl.addEventListener('change', () => {
+    soundOn = appSoundOnEl.checked;
+    updateSoundUi();
+    if (soundOn) { ensureAudio(); playClick(0.85, 1); }
+  });
+
+  /* ============================================================
+     ЧАСЫ И ТАЙМЕР
+     ============================================================ */
+
+  const clockNowEl = $('clockNow');
+  const timerChip = $('timerChip');
+  const timerShortEl = $('timerShort');
+  const timerPanel = $('timerPanel');
+  const timerPresetsEl = $('timerPresets');
+  const timerMinutesEl = $('timerMinutes');
+  const timerStartBtn = $('timerStart');
+  const timerRunningBox = $('timerRunningBox');
+  const timerBigEl = $('timerBig');
+  const timerPauseBtn = $('timerPause');
+  const timerResetBtn = $('timerReset');
+
+  let timerState = 'idle'; // idle | running | paused | done
+  let timerTotalMs = 0;
+  let timerRemainMs = 0;
+  let timerEndAt = 0;
+  let timerTicker = 0;
+
+  function updateClock() {
+    if (!clockNowEl) return;
+    try {
+      const d = new Date();
+      clockNowEl.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    } catch (e) {}
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  function fmtTimer(ms) {
+    const sec = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  function updateTimerUi() {
+    if (!timerChip) return;
+    let txt = '00:00';
+    if (timerState === 'running' || timerState === 'paused') txt = fmtTimer(timerRemainMs);
+    else if (timerState === 'done') txt = t('timerDone');
+    else if (timerTotalMs > 0) txt = fmtTimer(timerTotalMs);
+    timerShortEl.textContent = txt;
+    timerChip.classList.toggle('running', timerState === 'running');
+    timerChip.classList.toggle('paused', timerState === 'paused');
+    timerChip.classList.toggle('done', timerState === 'done');
+    const active = timerState === 'running' || timerState === 'paused';
+    timerRunningBox.style.display = active ? '' : 'none';
+    if (active) {
+      timerBigEl.textContent = fmtTimer(timerRemainMs);
+      timerPauseBtn.textContent = timerState === 'running' ? t('timerPause') : t('timerResume');
+    }
+  }
+
+  function stopTimerTicker() {
+    if (timerTicker) { clearInterval(timerTicker); timerTicker = 0; }
+  }
+
+  function tickTimer() {
+    if (timerState !== 'running') return;
+    timerRemainMs = Math.max(0, timerEndAt - Date.now());
+    if (timerRemainMs <= 0) {
+      timerState = 'done';
+      timerRemainMs = 0;
+      stopTimerTicker();
+      updateTimerUi();
+      ensureAudio();
+      playBell(0.95);
+      setTimeout(() => playBell(0.85), 500);
+      return;
+    }
+    updateTimerUi();
+  }
+
+  function startTimer(minutes) {
+    const m = Math.max(1, Math.min(180, Math.round(Number(minutes) || 0)));
+    if (!m) return;
+    timerTotalMs = m * 60000;
+    timerRemainMs = timerTotalMs;
+    timerEndAt = Date.now() + timerRemainMs;
+    timerState = 'running';
+    stopTimerTicker();
+    timerTicker = setInterval(tickTimer, 250);
+    updateTimerUi();
+    ensureAudio();
+    playClick(0.6, 1.3);
+  }
+
+  function toggleTimerPause() {
+    if (timerState === 'running') {
+      timerRemainMs = Math.max(0, timerEndAt - Date.now());
+      timerState = 'paused';
+      stopTimerTicker();
+      updateTimerUi();
+    } else if (timerState === 'paused') {
+      timerEndAt = Date.now() + timerRemainMs;
+      timerState = 'running';
+      stopTimerTicker();
+      timerTicker = setInterval(tickTimer, 250);
+      updateTimerUi();
+    }
+  }
+
+  function resetTimer() {
+    stopTimerTicker();
+    timerState = 'idle';
+    timerTotalMs = 0;
+    timerRemainMs = 0;
+    updateTimerUi();
+  }
+
+  function closeTimerPanel() {
+    if (!timerPanel) return;
+    timerPanel.classList.remove('open');
+    timerPanel.setAttribute('aria-hidden', 'true');
+  }
+
+  function toggleTimerPanel() {
+    const open = !timerPanel.classList.contains('open');
+    timerPanel.classList.toggle('open', open);
+    timerPanel.setAttribute('aria-hidden', String(!open));
+    if (open) updateTimerUi();
+  }
+
+  timerChip.addEventListener('click', toggleTimerPanel);
+  timerPresetsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-min]');
+    if (!b) return;
+    timerMinutesEl.value = b.dataset.min;
+    startTimer(b.dataset.min);
+  });
+  timerStartBtn.addEventListener('click', () => startTimer(timerMinutesEl.value));
+  timerMinutesEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); startTimer(timerMinutesEl.value); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeTimerPanel(); ta.focus({ preventScroll: true }); }
+  });
+  timerPauseBtn.addEventListener('click', toggleTimerPause);
+  timerResetBtn.addEventListener('click', resetTimer);
+  updateTimerUi();
+
+  // Кнопки
+  pullBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  pullBtn.addEventListener('click', () => { ensureAudio(); pullSheet(); });
+
+
+  exportAll.addEventListener('mousedown', (e) => e.preventDefault());
+  exportAll.addEventListener('click', () => {
+    const idx = exportablePages();
+    if (!idx.length || !activeProject) return;
+    const linesList = idx.map((i) => layout.pages[i] || []);
+    exportProjectPdf(activeProject, linesList, safeFileName(activeProject.name) + '.pdf');
+  });
+
+  // Страховка: сцена никогда не должна прокручиваться (фокус на скрытом поле и т.п.)
+  stage.addEventListener('scroll', () => {
+    stage.scrollTop = 0;
+    stage.scrollLeft = 0;
+  });
+
+  // Ресайз
+  let resizeRaf = 0;
+  function scheduleResize() {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      resize();
+    });
+  }
+  window.addEventListener('resize', scheduleResize);
+  window.addEventListener('orientationchange', scheduleResize);
+  if (window.ResizeObserver) new ResizeObserver(scheduleResize).observe(stage);
+
+  // Старт
+  async function initApp() {
+    applyTheme(themeId);
+    applyStaticTranslations();
+    applyLighting();
+    applyFontStyle();
+    syncFontControls();
+    syncRuleControls();
+    renderThemeGrid();
+    renderLightGrid();
+    updateLanguageSeg();
+    updateSoundUi();
+    prevValue = ta.value;
+
+    // сначала показываем то, что есть локально, затем сливаем с сервером/облаком
+    projects = loadLocalProjects();
+    deletedMap = loadDeleted();
+    refreshSyncStatusUi();
+    renderHub();
+    resize();
+
+    await initPersistence();
+    renderHub();
+    resize();
+
+    // Веб-шрифты могут догрузиться позже — пересчитываем метрики
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        scheduleResize();
+        setTimeout(refreshThumbsOnly, 80);
+      });
+    }
+  }
+  // Системная кнопка «Назад» в Android-приложении
+  window.__handleBack = function () {
+    if (appSettingsDialog && appSettingsDialog.classList.contains('open')) { closeAppSettings(); return true; }
+    if (confirmDialog.classList.contains('open')) { closeConfirm(); ta.focus({ preventScroll: true }); return true; }
+    if (syncDialog.classList.contains('open')) { closeSyncDialog(); return true; }
+    if (projectDialog.classList.contains('open')) { closeDialog(); return true; }
+    if (timerPanel && timerPanel.classList.contains('open')) { closeTimerPanel(); return true; }
+    if (hubVisible) return false;
+    if (panelIsOpen()) { closePanel(); ta.focus({ preventScroll: true }); return true; }
+    backToHub();
+    return true;
+  };
+
+  initApp();
+})();

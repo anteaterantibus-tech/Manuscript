@@ -1,0 +1,339 @@
+package ru.mashinka.typewriter;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class MainActivity extends Activity {
+    private static final int REQ_FILE = 1001;
+
+    private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
+    private final Map<String, String> bridgeResponses = new ConcurrentHashMap<>();
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#120C09"));
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#120C09"));
+        webView.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(webView);
+        setContentView(root);
+
+        // Полноэкранный режим — только после setContentView, когда DecorView уже создан
+        hideSystemBars();
+
+        // Экранная клавиатура: поджимаем WebView вверх на высоту IME
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                    ViewGroup.LayoutParams lp = webView.getLayoutParams();
+                    if (lp instanceof ViewGroup.MarginLayoutParams) {
+                        ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                        if (mlp.bottomMargin != ime.bottom) {
+                            mlp.bottomMargin = ime.bottom;
+                            webView.setLayoutParams(mlp);
+                        }
+                    }
+                    return WindowInsets.CONSUMED;
+                }
+            });
+            root.requestApplyInsets();
+        }
+
+        WebView.setWebContentsDebuggingEnabled(true);
+
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setAllowFileAccess(true);
+        ws.setAllowContentAccess(true);
+        // страница грузится из file:///android_asset — разрешаем сетевые запросы к серверу синхронизации
+        ws.setAllowFileAccessFromFileURLs(true);
+        ws.setAllowUniversalAccessFromFileURLs(true);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        ws.setSupportZoom(false);
+        ws.setBuiltInZoomControls(false);
+        ws.setDisplayZoomControls(false);
+        ws.setTextZoom(100);
+        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
+        webView.setWebViewClient(new WebViewClient());
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage msg) {
+                Log.i("MashinkaWeb", msg.message() + " @" + msg.lineNumber());
+                return true;
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Выберите обложку"), REQ_FILE);
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+
+        webView.addJavascriptInterface(new Bridge(), "AndroidBridge");
+        webView.loadUrl("file:///android_asset/www/index.html?app=1");
+    }
+
+    /** Мост: сохранение PDF и HTTP-синхронизация в обход CORS/WebView. */
+    private class Bridge {
+        @JavascriptInterface
+        public void startSync(final String id, final String url, final String token, final String body) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    HttpURLConnection conn = null;
+                    try {
+                        URL u = new URL(url);
+                        conn = (HttpURLConnection) u.openConnection();
+                        conn.setRequestMethod("POST");
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(30000);
+                        conn.setDoOutput(true);
+                        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                        if (token != null && !token.isEmpty()) {
+                            conn.setRequestProperty("X-Mashinka-Token", token);
+                        }
+                        byte[] out = body.getBytes(StandardCharsets.UTF_8);
+                        conn.setFixedLengthStreamingMode(out.length);
+                        try (OutputStream os = conn.getOutputStream()) {
+                            os.write(out);
+                        }
+                        int code = conn.getResponseCode();
+                        InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        if (is != null) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                            is.close();
+                        }
+                        String resp = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                        if (code >= 200 && code < 400) {
+                            bridgeResponses.put(id, "OK\n" + resp);
+                        } else {
+                            bridgeResponses.put(id, "E:HTTP " + code + "\n" + resp);
+                        }
+                    } catch (Exception e) {
+                        String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                        bridgeResponses.put(id, "E:" + msg);
+                    } finally {
+                        if (conn != null) conn.disconnect();
+                    }
+                }
+            }, "MashinkaSync").start();
+        }
+
+        @JavascriptInterface
+        public String pollSync(final String id) {
+            String v = bridgeResponses.get(id);
+            if (v == null) return "";
+            bridgeResponses.remove(id);
+            return v;
+        }
+
+        @JavascriptInterface
+        public void savePdf(final String name, final String base64) {
+            final String safe = sanitizePdfName(name);
+            try {
+                final byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+                    cv.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                    cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Manuscript");
+                    cv.put(MediaStore.Downloads.IS_PENDING, 1);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) throw new Exception("не удалось создать файл");
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os == null) throw new Exception("нет потока записи");
+                        os.write(data);
+                    }
+                    cv.clear();
+                    cv.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(uri, cv, null, null);
+                    toast("PDF сохранён: Загрузки/Manuscript/" + safe);
+                } else {
+                    File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Mashinka");
+                    if (!dir.exists()) dir.mkdirs();
+                    File out = new File(dir, safe);
+                    try (FileOutputStream fos = new FileOutputStream(out)) {
+                        fos.write(data);
+                    }
+                    toast("PDF сохранён: " + out.getAbsolutePath());
+                }
+            } catch (final Exception e) {
+                toast("Не удалось сохранить PDF: " + e.getMessage());
+            }
+        }
+    }
+
+    private static String sanitizePdfName(String name) {
+        String s = (name == null) ? "" : name.trim();
+        if (s.isEmpty()) s = "mashinka.pdf";
+        s = s.replaceAll("[\\\\/:*?\"<>|]+", "_");
+        if (!s.toLowerCase().endsWith(".pdf")) s += ".pdf";
+        return s;
+    }
+
+    private void toast(final String msg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE) {
+            if (filePathCallback != null) {
+                Uri[] results = null;
+                if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                    results = new Uri[] { data.getData() };
+                }
+                filePathCallback.onReceiveValue(results);
+                filePathCallback = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView == null) {
+            super.onBackPressed();
+            return;
+        }
+        webView.evaluateJavascript("(window.__handleBack && window.__handleBack()) ? '1' : '0'", new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                if (!"\"1\"".equals(value) && !"1".equals(value)) {
+                    finish();
+                }
+            }
+        });
+    }
+
+    private void hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                getWindow().setDecorFitsSystemWindows(false);
+                WindowInsetsController controller = getWindow().getInsetsController();
+                if (controller != null) {
+                    controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            } catch (Exception ignored) {
+                // на некоторых прошивках (EMUI/HarmonyOS) контроллер доступен только после прикрепления окна
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemBars();
+        if (webView != null) webView.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        if (webView != null) webView.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+}
