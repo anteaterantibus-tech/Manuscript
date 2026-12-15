@@ -98,6 +98,7 @@
     if (railCollapsed === next) return;
     railCollapsed = next;
     storeSet(RAIL_COLLAPSED_KEY, railCollapsed ? '1' : '0');
+    scheduleAppSettingsSave();
     applyRailCollapsed();
     requestAnimationFrame(() => resize());
   }
@@ -882,6 +883,66 @@
   let lightCfg = loadLightCfg();
   function saveLightCfg() {
     storeSet(LIGHT_KEY, JSON.stringify(lightCfg));
+    scheduleAppSettingsSave();
+  }
+
+  // Серверное сохранение настроек приложения (локальный сервер ПК/веба),
+  // чтобы тема и остальные настройки не сбрасывались даже если localStorage очищен.
+  let appSettingsTimer = 0;
+  function scheduleAppSettingsSave() {
+    if (typeof API_BASE === 'undefined' || API_BASE === null) return;
+    if (appSettingsTimer) clearTimeout(appSettingsTimer);
+    appSettingsTimer = setTimeout(() => {
+      appSettingsTimer = 0;
+      if (API_BASE === null) return;
+      const payload = {
+        theme: themeId,
+        lang: lang,
+        light: lightCfg,
+        sound: !!soundOn,
+        railCollapsed: !!railCollapsed,
+      };
+      fetchJsonWithTimeout(API_BASE + '/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }, 2500).catch(() => {});
+    }, 200);
+  }
+
+  function applyServerSettings(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    if (typeof raw.theme === 'string' && THEMES[raw.theme]) {
+      themeId = raw.theme;
+      storeSet(THEME_KEY, themeId);
+    }
+    if (raw.lang === 'ru' || raw.lang === 'en') {
+      lang = raw.lang;
+      storeSet(LANG_KEY, lang);
+    }
+    if (raw.light && typeof raw.light === 'object') {
+      const mode = ['off', 'day', 'lamp', 'night'].includes(raw.light.mode) ? raw.light.mode : 'off';
+      const n = Number(raw.light.intensity);
+      const intensity = isFinite(n) ? Math.max(0.1, Math.min(1, n)) : 0.7;
+      lightCfg = { mode: mode, intensity: intensity };
+      storeSet(LIGHT_KEY, JSON.stringify(lightCfg));
+    }
+    if (typeof raw.sound === 'boolean') {
+      soundOn = raw.sound;
+      storeSet(SOUND_KEY, soundOn ? '1' : '0');
+    }
+    if (typeof raw.railCollapsed === 'boolean') {
+      railCollapsed = raw.railCollapsed;
+      storeSet(RAIL_COLLAPSED_KEY, railCollapsed ? '1' : '0');
+    }
+  }
+
+  async function loadServerSettings() {
+    if (typeof API_BASE === 'undefined' || API_BASE === null) return;
+    try {
+      const data = await fetchJsonWithTimeout(API_BASE + '/api/settings', {}, 1500);
+      applyServerSettings(data);
+    } catch (e) {}
   }
 
   let projects = [];
@@ -3662,6 +3723,7 @@ let dlgTemplate = 'free';
     if (!THEMES[id] || themeId === id) return;
     applyTheme(id);
     storeSet(THEME_KEY, id);
+    scheduleAppSettingsSave();
     renderThemeGrid();
     refreshThumbsOnly();
   }
@@ -3882,6 +3944,7 @@ let dlgTemplate = 'free';
   function setLanguage(newLang) {
     lang = (newLang === 'en') ? 'en' : 'ru';
     storeSet(LANG_KEY, lang);
+    scheduleAppSettingsSave();
     applyStaticTranslations();
     refreshDynamicUiForLanguage();
   }
@@ -3928,6 +3991,7 @@ let dlgTemplate = 'free';
   if (appSoundOnEl) appSoundOnEl.addEventListener('change', () => {
     soundOn = appSoundOnEl.checked;
     saveSoundOn();
+    scheduleAppSettingsSave();
     updateSoundUi();
     if (soundOn) { ensureAudio(); playClick(0.85, 1); }
   });
@@ -4111,6 +4175,7 @@ let dlgTemplate = 'free';
 
   // Старт
   async function initApp() {
+    await loadServerSettings();
     applyTheme(themeId);
     applyStaticTranslations();
     applyRailCollapsed();

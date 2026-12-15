@@ -131,6 +131,37 @@ function userDataFile(id) {
   return path.join(USERS_DIR, id, 'projects.json');
 }
 
+function settingsFileFor(target) {
+  return path.join(path.dirname(target.file), 'settings.json');
+}
+
+function readAppSettings(file) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function writeAppSettings(file, data) {
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch (e) {}
+  const out = {};
+  if (typeof data.theme === 'string') out.theme = data.theme.slice(0, 40);
+  if (data.lang === 'ru' || data.lang === 'en') out.lang = data.lang;
+  if (data.light && typeof data.light === 'object') {
+    out.light = {
+      mode: ['off', 'day', 'lamp', 'night'].includes(data.light.mode) ? data.light.mode : 'off',
+      intensity: Math.max(0.1, Math.min(1, Number(data.light.intensity) || 0.7)),
+    };
+  }
+  if (typeof data.sound === 'boolean') out.sound = data.sound;
+  if (typeof data.railCollapsed === 'boolean') out.railCollapsed = data.railCollapsed;
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(out), 'utf8');
+  fs.renameSync(tmp, file);
+}
+
 function generateUniqueCode(users) {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const taken = new Set(users.map((u) => u.token));
@@ -457,6 +488,33 @@ const server = http.createServer((req, res) => {
     if (!id) { sendJson(res, 400, { ok: false, error: 'user id required' }); return; }
     if (!deleteUser(id)) { sendJson(res, 404, { ok: false, error: 'user not found' }); return; }
     sendJson(res, 200, { ok: true, deleted: id });
+    return;
+  }
+
+  if (u.pathname === '/api/settings') {
+    const target = resolveSyncTarget(req, u);
+    if (!target) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return; }
+    const file = settingsFileFor(target);
+    if (req.method === 'GET') {
+      sendJson(res, 200, readAppSettings(file));
+      return;
+    }
+    if (req.method === 'POST' || req.method === 'PUT') {
+      readBody(req, res, (body) => {
+        try {
+          if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            sendJson(res, 400, { ok: false, error: 'bad settings' });
+            return;
+          }
+          writeAppSettings(file, body);
+          sendJson(res, 200, { ok: true });
+        } catch (e) {
+          sendJson(res, 500, { ok: false, error: String(e.message || e) });
+        }
+      });
+      return;
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' });
     return;
   }
 
