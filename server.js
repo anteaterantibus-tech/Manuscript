@@ -9,15 +9,8 @@
  * Несколько пользователей:
  *   MASHINKA_ADMIN_TOKEN=<секрет администратора> — включает /api/admin/users
  *   MASHINKA_TOKEN=<код основного пользователя>  — по-прежнему работает (его данные в data/projects.json)
- *   новые пользователи создаются через админ-API или Telegram-бота, у каждого свой код
+ *   новые пользователи создаются через админ-API, у каждого свой код
  *   и своя папка data/users/<id>/projects.json
- *
- * Telegram-бот (необязательно):
- *   TELEGRAM_BOT_TOKEN=<токен от @BotFather>
- *   MASHINKA_SYNC_URL=https://sync.example.com — адрес, который бот показывает владельцу
- *   TELEGRAM_ADMIN_IDS=123456789 — Telegram ID владельца (через запятую): бот приватный,
- *     владелец в меню /admin смотрит статус сервера и синхронизации, добавляет и удаляет
- *     пользователей и сам передаёт им коды
  *
  * Открыть в браузере: http://127.0.0.1:4123/
  */
@@ -155,13 +148,7 @@ function generateUniqueCode(users) {
 
 function createUser(info) {
   const data = info && typeof info === 'object' ? info : {};
-  const tg = data.telegramId !== undefined && data.telegramId !== null ? String(data.telegramId).trim() : '';
   const users = readUsers();
-  // один Telegram-аккаунт получает один постоянный код
-  if (tg) {
-    const existing = users.find((u) => u.telegramId === tg);
-    if (existing) return { user: existing, created: false };
-  }
   let id;
   do {
     id = 'u' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
@@ -172,7 +159,6 @@ function createUser(info) {
     name: String(data.name || '').trim().slice(0, 100),
     createdAt: Date.now(),
   };
-  if (tg) user.telegramId = tg;
   users.push(user);
   writeUsers(users);
   try { fs.mkdirSync(path.dirname(userDataFile(id)), { recursive: true }); } catch (e) {}
@@ -213,7 +199,6 @@ function syncStatusReport() {
     return {
       id: u.id,
       name: u.name || '',
-      telegramId: u.telegramId || null,
       createdAt: u.createdAt || 0,
       projects: s.projects,
       deleted: s.deleted,
@@ -418,7 +403,6 @@ const server = http.createServer((req, res) => {
       serverTime: Date.now(),
       uptimeSec: Math.round(process.uptime()),
       multiUser: !!ADMIN_TOKEN,
-      botRunning: !!process.env.TELEGRAM_BOT_TOKEN,
       node: process.version,
       users: report.totals.users,
       projects: report.totals.projects,
@@ -441,7 +425,6 @@ const server = http.createServer((req, res) => {
       const users = readUsers().map((x) => ({
         id: x.id,
         name: x.name || '',
-        telegramId: x.telegramId || null,
         createdAt: x.createdAt || 0,
       }));
       sendJson(res, 200, { ok: true, users });
@@ -451,7 +434,7 @@ const server = http.createServer((req, res) => {
       readBody(req, res, (body) => {
         try {
           if (!body || typeof body !== 'object') { sendJson(res, 400, { ok: false, error: 'bad request' }); return; }
-          const result = createUser({ name: body.name, telegramId: body.telegramId });
+          const result = createUser({ name: body.name });
           sendJson(res, 200, { ok: true, created: result.created, user: publicUser(result.user) });
         } catch (e) {
           sendJson(res, 500, { ok: false, error: String(e.message || e) });
@@ -535,7 +518,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     let rel = decodeURIComponent(u.pathname);
     if (rel === '/' || rel === '') rel = '/index.html';
-    if (rel === '/data' || rel.startsWith('/data/') || rel === '/bot' || rel.startsWith('/bot/') ||
+    if (rel === '/data' || rel.startsWith('/data/') ||
         rel.startsWith('/.git') || rel === '/server.js') {
       send(res, 403, 'Forbidden');
       return;
@@ -572,24 +555,6 @@ server.listen(PORT, HOST, () => {
   if (ips.length) console.log('Адрес в сети для планшета: ' + ips.map((ip) => ip + ':' + PORT).join(', '));
   if (!process.env.MASHINKA_TOKEN) console.log('Код синхронизации: ' + getToken());
   if (ADMIN_TOKEN) console.log('Мультипользовательский режим: новые пользователи в ' + USERS_DIR);
-  if (process.env.TELEGRAM_BOT_TOKEN) {
-    if (!ADMIN_TOKEN) {
-      console.warn('Telegram-бот не запущен: задайте MASHINKA_ADMIN_TOKEN');
-    } else if (require.main === module) {
-      try {
-        require('./bot/telegram-bot.js').startTelegramBot({
-          token: process.env.TELEGRAM_BOT_TOKEN,
-          adminUrl: 'http://127.0.0.1:' + PORT,
-          adminToken: ADMIN_TOKEN,
-          syncUrl: process.env.MASHINKA_SYNC_URL || '',
-          adminIds: process.env.TELEGRAM_ADMIN_IDS || '',
-        });
-        console.log('Telegram-бот запущен');
-      } catch (e) {
-        console.error('Telegram-бот не запущен:', e.message || e);
-      }
-    }
-  }
 });
 
 module.exports = { server, mergeStates, readState, writeState, createUser, deleteUser, readUsers, syncStatusReport };

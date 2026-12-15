@@ -109,35 +109,12 @@ node server.js
 - Пользователи хранятся в `data/users.json`, проекты каждого — в `data/users/<id>/projects.json`.
 - `GET /api/admin/users` (с тем же админ-заголовком) показывает список пользователей без кодов.
 - При синхронизации клиент, как и раньше, передаёт свой код в `X-Mashinka-Token`; сервер по коду определяет, с каким файлом работать. Без кода с внешнего адреса доступа нет; локальный запрос с самого сервера (`127.0.0.1`) по-прежнему работает с данными основного пользователя.
-- Коды генерируются криптографически стойким генератором; один Telegram-аккаунт при выдаче через бота получает один постоянный код.
-
-### Telegram-бот владельца (приватный)
-
-Бот предназначен только для владельца сервера: он сам создаёт пользователей и удаляет их, а готовый код передаёт человеку. Токен бота и админ-ключ не хранятся в репозитории, а задаются только переменными окружения.
-
-1. Создайте бота у [@BotFather](https://t.me/BotFather) и возьмите его токен.
-2. Запустите `server.js` с переменными:
-
-```bash
-MASHINKA_ADMIN_TOKEN=<секрет администратора> \
-MASHINKA_SYNC_URL=https://sync.example.com \
-TELEGRAM_BOT_TOKEN=<токен бота> \
-TELEGRAM_ADMIN_IDS=<ваш Telegram ID> \
-MASHINKA_DATA_DIR=/data \
-node server.js
-```
-
-`server.js` сам запустит бота (`bot/telegram-bot.js`) в этом же процессе. `MASHINKA_SYNC_URL` — публичный HTTPS-адрес вашего сервера. Свой Telegram ID можно узнать командой `/id` в боте; `TELEGRAM_ADMIN_IDS` может содержать несколько ID через запятую. Остальные пользователи боту недоступны — им только сообщается, что бот приватный.
-
-Команды владельца:
-- `/admin` (или `/start`) — открыть меню: **Статус сервера**, **Статус синхронизации**, **Добавить пользователя**, **Удалить пользователя**, **Закрыть меню**;
-- «Добавить пользователя» — бот спросит имя, создаст пользователя и покажет его личный код и адрес;
-- «Удалить пользователя» — бот покажет список, попросит выбрать номер и подтвердить удаление (проекты пользователя удаляются безвозвратно);
-- «Статус сервера» — аптайм, число пользователей/проектов, состояние бота, память, время сервера;
-- «Статус синхронизации» — проекты, надгробия и время последней синхронизации по каждому пользователю;
-- `/id` — показать ваш Telegram ID.
-
-Бота можно запустить и отдельным процессом: `TELEGRAM_BOT_TOKEN=... MASHINKA_SERVER_URL=http://127.0.0.1:4123 MASHINKA_ADMIN_TOKEN=... MASHINKA_SYNC_URL=https://sync.example.com TELEGRAM_ADMIN_IDS=<id> node bot/telegram-bot.js`.
+- Коды генерируются криптографически стойким генератором случайных чисел; готовый код можно передать пользователю любым удобным способом.
+- Админ-API (заголовок `X-Mashinka-Admin: <секрет>`):
+  - `POST /api/admin/users` с телом `{ "name": "Иван" }` — создать пользователя, в ответе его код `XXXX-XXXX`;
+  - `GET /api/admin/status` — состояние сервера: аптайм, число пользователей, проектов и надгробий, память, время;
+  - `GET /api/admin/sync-status` — проекты, удалённые записи и время последней синхронизации по каждому пользователю;
+  - `DELETE /api/admin/users/<id>?confirm=1` — удалить пользователя вместе с его проектами (безвозвратно).
 
 ## Приватность данных
 
@@ -244,35 +221,12 @@ node server.js
 - Users are stored in `data/users.json`; each user's projects live in `data/users/<id>/projects.json`.
 - `GET /api/admin/users` (same admin header) lists users without their codes.
 - Clients keep sending their code in `X-Mashinka-Token`; the server picks the matching data file. No code from a remote address means no access; loopback requests (`127.0.0.1`) still map to the main user as before.
-- Codes are generated with a cryptographically strong random generator; when issued through the Telegram bot, one Telegram account gets one permanent code.
-
-### Private owner Telegram bot
-
-The bot is for the server owner only: the owner creates and deletes users and passes the generated code to the person. The bot token and admin secret are never stored in the repo — they are environment variables only.
-
-1. Create a bot via [@BotFather](https://t.me/BotFather) and copy its token.
-2. Start `server.js` with:
-
-```bash
-MASHINKA_ADMIN_TOKEN=<admin secret> \
-MASHINKA_SYNC_URL=https://sync.example.com \
-TELEGRAM_BOT_TOKEN=<bot token> \
-TELEGRAM_ADMIN_IDS=<your Telegram ID> \
-MASHINKA_DATA_DIR=/data \
-node server.js
-```
-
-`server.js` starts the bot (`bot/telegram-bot.js`) in the same process. `MASHINKA_SYNC_URL` is your public HTTPS server address. Get your Telegram ID with `/id` in the bot; `TELEGRAM_ADMIN_IDS` accepts several comma-separated IDs. Other users cannot use the bot — they only get a private-bot notice.
-
-Owner commands:
-- `/admin` (or `/start`) — open the menu: **Server status**, **Sync status**, **Add user**, **Delete user**, **Close menu**;
-- “Add user” — the bot asks for a name, creates the user and shows their personal code and server address;
-- “Delete user” — the bot lists users, asks for a number and confirmation (the user's projects are deleted permanently);
-- “Server status” — uptime, users/projects count, bot state, memory, server time;
-- “Sync status” — projects, tombstones and last sync time per user;
-- `/id` — show your Telegram ID.
-
-The bot can also run as a separate process: `TELEGRAM_BOT_TOKEN=... MASHINKA_SERVER_URL=http://127.0.0.1:4123 MASHINKA_ADMIN_TOKEN=... MASHINKA_SYNC_URL=https://sync.example.com TELEGRAM_ADMIN_IDS=<id> node bot/telegram-bot.js`.
+- Codes are generated with a cryptographically strong random generator; pass the code to the user any way you like.
+- Admin API (header `X-Mashinka-Admin: <secret>`):
+  - `POST /api/admin/users` with `{ "name": "Ivan" }` — create a user and return their code `XXXX-XXXX`;
+  - `GET /api/admin/status` — server state: uptime, users, projects and tombstones count, memory, time;
+  - `GET /api/admin/sync-status` — projects, tombstones and last sync time per user;
+  - `DELETE /api/admin/users/<id>?confirm=1` — delete a user together with their projects (permanently).
 
 ### Data privacy
 

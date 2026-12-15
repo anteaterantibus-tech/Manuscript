@@ -397,29 +397,16 @@
   .step b { display: block; font-family: var(--mono); font-size: 11px; color: var(--gold); letter-spacing: .08em; margin-bottom: 3px; }
   .step p { font-size: 12px; line-height: 1.45; }
 
-  /* --- бот --- */
-  .bot-layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 22px; align-items: center; }
-  .chat {
-    border-radius: 18px;
-    border: 1px solid var(--line-2);
-    background: #0f0c0a;
-    padding: 12px;
-    max-width: 380px;
-    margin-left: auto;
-    box-shadow: 0 24px 50px rgba(0,0,0,.45);
-  }
-  .chat-head { display: flex; align-items: center; gap: 10px; padding: 2px 4px 10px; border-bottom: 1px solid rgba(255,255,255,.07); margin-bottom: 10px; }
-  .chat-ava { width: 34px; height: 34px; border-radius: 50%; background: var(--paper); color: var(--ink); display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-weight: 700; font-size: 20px; }
-  .chat-head b { display: block; font-size: 13px; }
-  .chat-head small { display: block; font-size: 10px; color: var(--dim); }
-  .msg { max-width: 88%; padding: 8px 10px; border-radius: 12px; font-size: 11.5px; line-height: 1.45; margin-bottom: 7px; }
-  .msg.in { background: #1f1916; color: #eadbc6; border-bottom-left-radius: 4px; }
-  .msg.out { background: #3a2a1d; color: #f3e7d4; margin-left: auto; border-bottom-right-radius: 4px; }
-  .kb { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 8px; }
-  .kb span { font-family: var(--mono); font-size: 10px; text-align: center; padding: 6px 4px; border-radius: 7px; background: rgba(255,255,255,.06); color: #d9c8b2; }
-  .kb span.wide { grid-column: 1 / -1; }
-  .code-chip { display: inline-block; font-family: var(--mono); font-weight: 700; letter-spacing: .12em; color: var(--ink); background: var(--paper); border-radius: 6px; padding: 3px 8px; font-size: 12px; margin: 3px 0; }
-
+  /* --- несколько пользователей --- */
+  .admin-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 22px; align-items: center; }
+  .endpoint-panel { border-radius: 16px; border: 1px solid var(--line-2); background: #0f0c0a; padding: 16px; box-shadow: 0 24px 50px rgba(0,0,0,.45); font-family: var(--mono); }
+  .ep-head { font-size: 10px; letter-spacing: .14em; color: var(--gold); padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,.07); }
+  .ep { padding: 9px 0; border-bottom: 1px dashed rgba(255,255,255,.07); font-size: 11.5px; line-height: 1.45; }
+  .ep:last-child { border-bottom: 0; padding-bottom: 0; }
+  .ep b { display: inline-block; min-width: 54px; font-size: 9.5px; letter-spacing: .08em; color: var(--gold); }
+  .ep code { color: var(--cream); font-family: var(--mono); }
+  .ep span { display: block; margin-top: 3px; color: var(--dim); font-family: var(--sans); font-size: 11.5px; line-height: 1.4; }
+  .code-inline { display: inline-block; font-family: var(--mono); font-weight: 700; letter-spacing: .12em; color: var(--ink); background: var(--paper); border-radius: 6px; padding: 2px 7px; font-size: 11.5px; }
   /* --- архитектура --- */
   .arch-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 20px; align-items: start; }
   .arch-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(0,0,0,.2); margin-bottom: 9px; }
@@ -530,8 +517,7 @@
     .sync-diagram { grid-template-columns: 1fr; }
     .sync-arrow { transform: rotate(90deg); padding: 2px 0; }
     .step-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .bot-layout, .arch-grid { grid-template-columns: 1fr; }
-    .chat { margin: 0 auto; }
+    .admin-layout, .arch-grid { grid-template-columns: 1fr; }
     .hint { display: none; }
   }
 
@@ -861,40 +847,31 @@
     </div>
   </section>
 
-  <!-- 9. Мультипользовательский режим и бот -->
-  <section class="slide" data-title="Пользователи и бот">
+  <!-- 9. Мультипользовательский режим -->
+  <section class="slide" data-title="Пользователи">
     <div class="slide-inner">
       <div class="kicker">08 · Несколько пользователей</div>
       <h2>Один сервер — у каждого свои проекты</h2>
-      <div class="bot-layout">
+      <div class="admin-layout">
         <div>
           <div class="card hi" style="margin-bottom: 10px">
             <span class="num">ИЗОЛЯЦИЯ</span>
             <h3>У каждого свой код и своя папка</h3>
-            <p>Основной пользователь работает по&nbsp;старому коду. Новым выдаётся личный код <span class="code-chip">XXXX-XXXX</span> и&nbsp;отдельный файл <strong>data/users/&lt;id&gt;/projects.json</strong>. Чужие проекты не&nbsp;видны и&nbsp;не&nbsp;смешиваются.</p>
+            <p>Основной пользователь работает по&nbsp;старому коду. Новым выдаётся личный код <span class="code-inline">XXXX-XXXX</span> и&nbsp;отдельный файл <strong>data/users/&lt;id&gt;/projects.json</strong>. Чужие проекты не&nbsp;видны и&nbsp;не&nbsp;смешиваются.</p>
           </div>
           <div class="card">
-            <span class="num">TELEGRAM-БОТ ВЛАДЕЛЬЦА</span>
-            <h3>Приватная панель управления</h3>
-            <p>Бот доступен только владельцу. В&nbsp;меню <strong>/admin</strong>: статус сервера, статус синхронизации, добавить пользователя, удалить пользователя (с&nbsp;подтверждением). Коды создаются на&nbsp;сервере, админ-ключ и&nbsp;токен бота — только в&nbsp;переменных окружения.</p>
+            <span class="num">АДМИН-API</span>
+            <h3>Управление по ключу администратора</h3>
+            <p>Включается переменной <strong>MASHINKA_ADMIN_TOKEN</strong>. Запросы идут с&nbsp;заголовком <strong>X-Mashinka-Admin</strong>: создать пользователя и&nbsp;получить код, посмотреть статус сервера и&nbsp;синхронизации, удалить пользователя с&nbsp;подтверждением.</p>
           </div>
         </div>
-        <div class="chat" aria-label="Пример интерфейса бота">
-          <div class="chat-head">
-            <div class="chat-ava">М</div>
-            <div><b>Манускрипт</b><small>панель владельца</small></div>
-          </div>
-          <div class="msg out">/admin</div>
-          <div class="msg in">🛠 Меню администратора<br>Выберите действие на клавиатуре ниже.
-            <div class="kb">
-              <span class="wide">📊 Статус сервера</span>
-              <span class="wide">🔄 Статус синхронизации</span>
-              <span>➕ Добавить</span>
-              <span>🗑 Удалить</span>
-            </div>
-          </div>
-          <div class="msg out">➕ Добавить пользователя</div>
-          <div class="msg in">Имя: Иван<br>Код доступа: <span class="code-chip">K7M2-P9QX</span><br>Адрес сервера: https://sync.example.com</div>
+        <div class="endpoint-panel" aria-label="Админ-API сервера">
+          <div class="ep-head">SERVER.JS · ADMIN API · X-MASHINKA-ADMIN</div>
+          <div class="ep"><b>POST</b> <code>/api/admin/users</code><span>создать пользователя по имени, вернуть личный код XXXX-XXXX</span></div>
+          <div class="ep"><b>GET</b> <code>/api/admin/status</code><span>аптайм, пользователи, проекты, память, время сервера</span></div>
+          <div class="ep"><b>GET</b> <code>/api/admin/sync-status</code><span>проекты и последняя синхронизация по каждому пользователю</span></div>
+          <div class="ep"><b>GET</b> <code>/api/admin/users</code><span>список пользователей без кодов доступа</span></div>
+          <div class="ep"><b>DELETE</b> <code>/api/admin/users/&lt;id&gt;?confirm=1</code><span>удалить пользователя вместе с его проектами</span></div>
         </div>
       </div>
     </div>
@@ -919,7 +896,7 @@
         <div class="card">
           <span class="num">СЕКРЕТЫ — В ОКРУЖЕНИИ</span>
           <h3>Токены не в коде</h3>
-          <p>Код доступа, админ-ключ и&nbsp;токен бота задаются переменными окружения на&nbsp;сервере. В&nbsp;репозитории нет ни&nbsp;адресов, ни&nbsp;ключей, ни&nbsp;пользовательских данных.</p>
+          <p>Код доступа и&nbsp;админ-ключ задаются переменными окружения на&nbsp;сервере. В&nbsp;репозитории нет ни&nbsp;адресов, ни&nbsp;ключей, ни&nbsp;пользовательских данных.</p>
         </div>
         <div class="card">
           <span class="num">HTTPS</span>
@@ -939,7 +916,7 @@
         <div>
           <div class="arch-box"><b>app.js · интерфейс</b><span>Чистый JavaScript без фреймворков: вёрстка листов, шрифты, линейка, темы, свет, звук через WebAudio, PDF-генератор и&nbsp;клиент синхронизации.</span></div>
           <div class="arch-arrow">↓</div>
-          <div class="arch-box"><b>server.js · Node.js без зависимостей</b><span>Статика, локальное хранилище, /api/sync, /api/admin/*, мультипользовательские папки, встроенный Telegram-бот.</span></div>
+          <div class="arch-box"><b>server.js · Node.js без зависимостей</b><span>Статика, локальное хранилище, /api/sync, /api/admin/*, мультипользовательские папки и отдельные коды доступа.</span></div>
           <div class="arch-arrow">↓</div>
           <div class="arch-box"><b>desktop/ · Electron</b><span>Главный процесс поднимает локальный сервер на&nbsp;127.0.0.1 и&nbsp;открывает его в&nbsp;окне. Данные — в&nbsp;профиле пользователя.</span></div>
           <div class="arch-arrow">↓</div>
