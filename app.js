@@ -59,6 +59,12 @@
   const BASE_COLS = 52;
   const A4_RATIO = 297 / 210; // высота / ширина листа A4 (портрет, 1 : 1.414)
 
+  // Версия приложения и репозиторий, из Releases которого проверяются обновления.
+  // При выпуске новой версии обновите APP_VERSION, version в desktop/package.json,
+  // а также versionName/versionCode в AndroidManifest.xml и android/build.ps1.
+  const APP_VERSION = '1.3.0';
+  const APP_RELEASE_REPO = 'anteaterantibus-tech/Manuscript';
+
   const FONT_CHOICES = {
     courier: '"Courier New", Courier, "Nimbus Mono PS", "Liberation Mono", monospace',
     ptmono: '"PT Mono", "Courier New", Courier, monospace',
@@ -626,6 +632,21 @@
       soundOnTxt: 'Звук: вкл',
       soundOffTxt: 'Звук: выкл',
       langName: 'Русский',
+      updateStatusBase: 'Версия {v}',
+      updateStatusChecking: 'Версия {v} · Проверка…',
+      updateStatusLatest: 'Версия {v} · У вас последняя версия',
+      updateStatusAvailable: 'Версия {v} · Доступна версия {new}',
+      updateStatusError: 'Версия {v} · Не удалось проверить обновления',
+      updateCheckBtn: 'Проверить обновления',
+      updateCheckingBtn: 'Проверка…',
+      updateModalKicker: 'Обновление из репозитория',
+      updateModalTitle: 'Доступна новая версия',
+      updateModalText: 'В репозитории опубликована версия {v}. Скачайте обновление и установите поверх текущей версии — проекты и настройки сохранятся.',
+      updateFileInfo: 'Файл: {name} · {size}',
+      updateFilePage: 'Откроется страница релиза на GitHub.',
+      updateLater: 'Позже',
+      updateDownload: 'Скачать',
+      updateSizeMb: 'МБ',
     },
     en: {
       appTitle: 'Manuscript',
@@ -664,6 +685,21 @@
       soundOnTxt: 'Sound: on',
       soundOffTxt: 'Sound: off',
       langName: 'English',
+      updateStatusBase: 'Version {v}',
+      updateStatusChecking: 'Version {v} · Checking…',
+      updateStatusLatest: 'Version {v} · You have the latest version',
+      updateStatusAvailable: 'Version {v} · Version {new} is available',
+      updateStatusError: 'Version {v} · Could not check for updates',
+      updateCheckBtn: 'Check for updates',
+      updateCheckingBtn: 'Checking…',
+      updateModalKicker: 'Update from repository',
+      updateModalTitle: 'New version available',
+      updateModalText: 'Version {v} has been published in the repository. Download the update and install it over the current version — your projects and settings will be preserved.',
+      updateFileInfo: 'File: {name} · {size}',
+      updateFilePage: 'The GitHub release page will open.',
+      updateLater: 'Later',
+      updateDownload: 'Download',
+      updateSizeMb: 'MB',
     },
   };
 
@@ -781,6 +817,12 @@
     'Освещение': 'Lighting',
     'Яркость света': 'Light intensity',
     'Звук печати и колокольчика': 'Typing and bell sounds',
+    'Обновления': 'Updates',
+    'Проверить обновления': 'Check for updates',
+    'Обновление из репозитория': 'Update from repository',
+    'Доступна новая версия': 'New version available',
+    'Позже': 'Later',
+    'Скачать': 'Download',
     'Готово': 'Done',
     // атрибуты
     'Напечатанные листы': 'Printed sheets',
@@ -1672,14 +1714,14 @@ let dlgTemplate = 'free';
     return out;
   }
 
-  // Какие листы показывать слева: все, кроме того, что сейчас в машинке
+  // Какие листы показывать слева: все, кроме того, что сейчас в машинке.
+  // Пустые листы тоже остаются в списке — в том числе если уйти редактировать другой лист.
   function sidebarPageIndices() {
     if (!layout) return [];
     const out = [];
     for (let i = 0; i < layout.pages.length; i++) {
       if (i === curPage) continue;
-      const lines = layout.pages[i] || [];
-      if (pageHasText(lines) || i < curPage) out.push(i);
+      out.push(i);
     }
     return out;
   }
@@ -1731,13 +1773,19 @@ let dlgTemplate = 'free';
     const rows = geo.rows;
     const firstLine = pageIdx * rows;
     const lastLine = Math.min(allLines.length, (pageIdx + 1) * rows) - 1;
-    let target = allLines[Math.min(lastLine, allLines.length - 1)];
-    for (let k = lastLine; k >= firstLine; k--) {
-      const L = allLines[k];
-      if (L && L.text.trim() !== '') { target = L; break; }
+    let target = null;
+    if (pageHasText(pageLines)) {
+      target = allLines[Math.min(lastLine, allLines.length - 1)];
+      for (let k = lastLine; k >= firstLine; k--) {
+        const L = allLines[k];
+        if (L && L.text.trim() !== '') { target = L; break; }
+      }
+    } else {
+      // Пустой лист открываем с первой строки (верхний левый угол), а не с конца листа
+      target = allLines[firstLine];
     }
     if (!target) return;
-    const pos = Math.max(0, Math.min(ta.value.length, target.end));
+    const pos = Math.max(0, Math.min(ta.value.length, pageHasText(pageLines) ? target.end : target.start));
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(pos, pos);
     ensureAudio();
@@ -3876,9 +3924,11 @@ let dlgTemplate = 'free';
   syncUrlEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSyncFromDialog(); } });
   syncTokenEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSyncFromDialog(); } });
 
-  // Esc в диалогах на экране проектов
+  // Esc в диалогах
   window.addEventListener('keydown', (e) => {
-    if (!hubVisible || e.key !== 'Escape') return;
+    if (e.key !== 'Escape') return;
+    if (updateDialog && updateDialog.classList.contains('open')) { e.preventDefault(); closeUpdateDialog(true); return; }
+    if (!hubVisible) return;
     if (appSettingsDialog && appSettingsDialog.classList.contains('open')) { e.preventDefault(); closeAppSettings(); return; }
     if (syncDialog.classList.contains('open')) { e.preventDefault(); closeSyncDialog(); return; }
     if (projectDialog.classList.contains('open')) { e.preventDefault(); closeDialog(); }
@@ -4196,6 +4246,8 @@ let dlgTemplate = 'free';
     renderThemeGrid();
     renderLightGrid();
     updateSoundUi();
+    refreshUpdateStatusUi();
+    refreshUpdateDialogUi();
     applyRailCollapsed();
     updateTimerUi();
     refreshSyncStatusUi();
@@ -4227,6 +4279,7 @@ let dlgTemplate = 'free';
     renderThemeGrid();
     renderLightGrid();
     updateSoundUi();
+    refreshUpdateStatusUi();
     appSettingsDialog.classList.add('open');
     appSettingsDialog.setAttribute('aria-hidden', 'false');
   }
@@ -4266,6 +4319,256 @@ let dlgTemplate = 'free';
     updateSoundUi();
     if (soundOn) { ensureAudio(); playClick(0.85, 1); }
   });
+
+  /* ============================================================
+     ОБНОВЛЕНИЯ ИЗ РЕПОЗИТОРИЯ GITHUB
+     ============================================================ */
+
+  const UPDATE_API_URL = 'https://api.github.com/repos/' + APP_RELEASE_REPO + '/releases/latest';
+  const UPDATE_DISMISSED_KEY = 'typewriter.updateDismissed.v1';
+  const updateDialog = $('updateDialog');
+  const updateStatusEl = $('updateStatus');
+  const updateCheckBtn = $('updateCheckBtn');
+  const updateKickerEl = $('updateKicker');
+  const updateTitleEl = $('updateTitle');
+  const updateTextEl = $('updateText');
+  const updateCurrentEl = $('updateCurrent');
+  const updateLatestEl = $('updateLatest');
+  const updateFileEl = $('updateFile');
+  const updateLaterBtn = $('updateLater');
+  const updateDownloadBtn = $('updateDownload');
+
+  const updateState = {
+    checking: false,
+    checked: false,
+    error: '',
+    latestVersion: '',
+    release: null,
+    dismissedVersion: '',
+  };
+  try { updateState.dismissedVersion = String(storeGet(UPDATE_DISMISSED_KEY) || ''); } catch (e) {}
+
+  function parseVersion(v) {
+    const m = /^v?(\d+(?:\.\d+)*)/i.exec(String(v || '').trim());
+    if (!m) return null;
+    return m[1].split('.').map((x) => Number(x));
+  }
+
+  function compareVersions(a, b) {
+    const pa = parseVersion(a);
+    const pb = parseVersion(b);
+    if (!pa || !pb) return 0;
+    const n = Math.max(pa.length, pb.length);
+    for (let i = 0; i < n; i++) {
+      const x = pa[i] || 0;
+      const y = pb[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function normalizeVersionLabel(v) {
+    const p = parseVersion(v);
+    return p ? p.join('.') : String(v || '').trim();
+  }
+
+  function formatUpdateSize(bytes) {
+    const n = Number(bytes);
+    if (!isFinite(n) || n <= 0) return '';
+    const mb = n / 1048576;
+    let s = mb >= 100 ? mb.toFixed(1) : mb.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    if (lang !== 'en') s = s.replace('.', ',');
+    return s + ' ' + t('updateSizeMb');
+  }
+
+  function updateDownloadTarget(rel) {
+    const assets = (rel && Array.isArray(rel.assets)) ? rel.assets : [];
+    const html = (rel && typeof rel.html_url === 'string') ? rel.html_url : '';
+    const pick = (re) => assets.find((a) => a && typeof a.browser_download_url === 'string' && re.test(String(a.name || ''))) || null;
+    const ua = String(navigator.userAgent || '');
+    let asset = null;
+    if (window.AndroidBridge || /Android/i.test(ua)) {
+      asset = pick(/\.apk$/i);
+    } else if (/Windows/i.test(ua)) {
+      asset = pick(/Setup.*\.exe$/i) || pick(/\.exe$/i) || pick(/windows.*\.zip$/i);
+    }
+    if (asset && /^https:\/\//i.test(asset.browser_download_url)) {
+      return { url: asset.browser_download_url, name: String(asset.name || ''), size: Number(asset.size) || 0, page: false };
+    }
+    if (/^https:\/\//i.test(html)) return { url: html, name: '', size: 0, page: true };
+    return null;
+  }
+
+  function openExternalUrl(url) {
+    const safe = String(url || '').trim();
+    if (!/^https?:\/\//i.test(safe)) return false;
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openExternal === 'function') {
+        window.AndroidBridge.openExternal(safe);
+        return true;
+      }
+    } catch (e) {}
+    try {
+      const a = document.createElement('a');
+      a.href = safe;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { a.remove(); } catch (e) {} }, 0);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // В Android-приложении GET идёт через нативный мост (WebView из file:// не всегда пускает fetch)
+  function nativeHttpGet(url) {
+    return new Promise((resolve, reject) => {
+      try {
+        const id = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        window.AndroidBridge.startHttpGet(id, url);
+        const t0 = Date.now();
+        const iv = setInterval(() => {
+          let res = '';
+          try { res = window.AndroidBridge.pollSync(id); } catch (e) { res = ''; }
+          if (res) {
+            clearInterval(iv);
+            if (res.slice(0, 3) === 'OK\n') {
+              try { resolve(JSON.parse(res.slice(3))); } catch (e) { reject(new Error('bad json')); }
+            } else if (res.slice(0, 2) === 'E:') {
+              const msg = res.slice(2);
+              const m = /HTTP (\d+)/.exec(msg);
+              const err = new Error(m ? ('HTTP ' + m[1]) : msg);
+              if (m) err.status = Number(m[1]);
+              reject(err);
+            } else {
+              reject(new Error('native http error'));
+            }
+          } else if (Date.now() - t0 > 22000) {
+            clearInterval(iv);
+            reject(new Error('abort timeout'));
+          }
+        }, 120);
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function fetchLatestRelease() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.startHttpGet === 'function') {
+      return nativeHttpGet(UPDATE_API_URL);
+    }
+    return fetchJsonWithTimeout(UPDATE_API_URL, {
+      headers: { 'Accept': 'application/vnd.github+json' },
+    }, 10000);
+  }
+
+  function refreshUpdateStatusUi() {
+    if (!updateStatusEl) return;
+    let text;
+    if (updateState.checking) {
+      text = t('updateStatusChecking', { v: APP_VERSION });
+    } else if (updateState.error) {
+      text = t('updateStatusError', { v: APP_VERSION });
+    } else if (updateState.checked && updateState.latestVersion && compareVersions(updateState.latestVersion, APP_VERSION) > 0) {
+      text = t('updateStatusAvailable', { v: APP_VERSION, new: updateState.latestVersion });
+    } else if (updateState.checked) {
+      text = t('updateStatusLatest', { v: APP_VERSION });
+    } else {
+      text = t('updateStatusBase', { v: APP_VERSION });
+    }
+    updateStatusEl.textContent = text;
+    updateStatusEl.classList.toggle('error', !!updateState.error && !updateState.checking);
+    if (updateCheckBtn) {
+      updateCheckBtn.disabled = updateState.checking;
+      updateCheckBtn.textContent = updateState.checking ? t('updateCheckingBtn') : t('updateCheckBtn');
+    }
+  }
+
+  function refreshUpdateDialogUi() {
+    if (!updateDialog || !updateDialog.classList.contains('open') || !updateState.release) return;
+    const rel = updateState.release;
+    const latest = updateState.latestVersion || normalizeVersionLabel(rel.tag_name);
+    const target = updateDownloadTarget(rel);
+    if (updateKickerEl) updateKickerEl.textContent = t('updateModalKicker');
+    if (updateTitleEl) updateTitleEl.textContent = t('updateModalTitle');
+    if (updateTextEl) updateTextEl.textContent = t('updateModalText', { v: latest });
+    if (updateCurrentEl) updateCurrentEl.textContent = APP_VERSION;
+    if (updateLatestEl) updateLatestEl.textContent = latest;
+    if (updateFileEl) {
+      if (target && !target.page && target.name) {
+        const sizeTxt = target.size ? formatUpdateSize(target.size) : '';
+        updateFileEl.textContent = sizeTxt
+          ? t('updateFileInfo', { name: target.name, size: sizeTxt })
+          : target.name;
+      } else {
+        updateFileEl.textContent = t('updateFilePage');
+      }
+      updateFileEl.style.display = '';
+    }
+    if (updateLaterBtn) updateLaterBtn.textContent = t('updateLater');
+    if (updateDownloadBtn) updateDownloadBtn.textContent = t('updateDownload');
+  }
+
+  function openUpdateDialog(rel, latest) {
+    if (!updateDialog) return;
+    updateState.release = rel;
+    updateState.latestVersion = latest;
+    updateDialog.classList.add('open');
+    updateDialog.setAttribute('aria-hidden', 'false');
+    refreshUpdateDialogUi();
+  }
+
+  function closeUpdateDialog(markDismissed) {
+    if (!updateDialog) return;
+    updateDialog.classList.remove('open');
+    updateDialog.setAttribute('aria-hidden', 'true');
+    if (markDismissed && updateState.latestVersion) {
+      updateState.dismissedVersion = updateState.latestVersion;
+      try { storeSet(UPDATE_DISMISSED_KEY, updateState.dismissedVersion); } catch (e) {}
+    }
+  }
+
+  async function checkForUpdates(auto) {
+    if (updateState.checking) return;
+    updateState.checking = true;
+    updateState.error = '';
+    updateState.checked = true;
+    refreshUpdateStatusUi();
+    try {
+      const rel = await fetchLatestRelease();
+      if (!rel || typeof rel !== 'object' || !rel.tag_name) throw new Error('bad release');
+      const latest = normalizeVersionLabel(rel.tag_name);
+      updateState.release = rel;
+      updateState.latestVersion = latest;
+      updateState.checked = true;
+      updateState.checking = false;
+      updateState.error = '';
+      if (compareVersions(latest, APP_VERSION) > 0) {
+        if (!auto || updateState.dismissedVersion !== latest) openUpdateDialog(rel, latest);
+      }
+      refreshUpdateStatusUi();
+    } catch (e) {
+      updateState.checking = false;
+      updateState.checked = true;
+      updateState.error = (e && e.message) || 'error';
+      refreshUpdateStatusUi();
+    }
+  }
+
+  if (updateCheckBtn) updateCheckBtn.addEventListener('click', () => { checkForUpdates(false); });
+  if (updateLaterBtn) updateLaterBtn.addEventListener('click', () => closeUpdateDialog(true));
+  if (updateDialog) updateDialog.addEventListener('click', (e) => { if (e.target === updateDialog) closeUpdateDialog(true); });
+  if (updateDownloadBtn) updateDownloadBtn.addEventListener('click', () => {
+    const target = updateDownloadTarget(updateState.release);
+    if (!target) return;
+    openExternalUrl(target.url);
+    closeUpdateDialog(true);
+  });
+  refreshUpdateStatusUi();
 
   /* ============================================================
      ЧАСЫ И ТАЙМЕР
@@ -4471,6 +4774,9 @@ let dlgTemplate = 'free';
     renderHub();
     resize();
 
+    // Проверка обновлений из GitHub Releases: не блокирует запуск; при отсутствии сети просто покажет статус в настройках
+    setTimeout(() => { checkForUpdates(true); }, 1800);
+
     // Веб-шрифты могут догрузиться позже — пересчитываем метрики
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
@@ -4481,6 +4787,7 @@ let dlgTemplate = 'free';
   }
   // Системная кнопка «Назад» в Android-приложении
   window.__handleBack = function () {
+    if (updateDialog && updateDialog.classList.contains('open')) { closeUpdateDialog(true); return true; }
     if (appSettingsDialog && appSettingsDialog.classList.contains('open')) { closeAppSettings(); return true; }
     if (confirmDialog.classList.contains('open')) { closeConfirm(); ta.focus({ preventScroll: true }); return true; }
     if (syncDialog.classList.contains('open')) { closeSyncDialog(); return true; }

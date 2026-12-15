@@ -196,6 +196,70 @@ public class MainActivity extends Activity {
             return v;
         }
 
+        /** GET-запрос для проверки обновлений из GitHub Releases (без CORS-ограничений WebView). */
+        @JavascriptInterface
+        public void startHttpGet(final String id, final String url) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    HttpURLConnection conn = null;
+                    try {
+                        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+                            bridgeResponses.put(id, "E:bad url");
+                            return;
+                        }
+                        URL u = new URL(url);
+                        conn = (HttpURLConnection) u.openConnection();
+                        conn.setRequestMethod("GET");
+                        conn.setConnectTimeout(10000);
+                        conn.setReadTimeout(15000);
+                        conn.setRequestProperty("Accept", "application/vnd.github+json");
+                        conn.setRequestProperty("User-Agent", "Manuscript-Android");
+                        int code = conn.getResponseCode();
+                        InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        if (is != null) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                            is.close();
+                        }
+                        String resp = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                        if (code >= 200 && code < 400) {
+                            bridgeResponses.put(id, "OK\n" + resp);
+                        } else {
+                            bridgeResponses.put(id, "E:HTTP " + code + "\n" + resp);
+                        }
+                    } catch (Exception e) {
+                        String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                        bridgeResponses.put(id, "E:" + msg);
+                    } finally {
+                        if (conn != null) conn.disconnect();
+                    }
+                }
+            }, "MashinkaHttp").start();
+        }
+
+        /** Открыть ссылку (страницу релиза или файл обновления) в браузере устройства. */
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            try {
+                final String u = url == null ? "" : url.trim();
+                if (!(u.startsWith("https://") || u.startsWith("http://"))) return;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
+                        } catch (Exception e) {
+                            toast("Не удалось открыть ссылку");
+                        }
+                    }
+                });
+            } catch (Exception ignored) {
+            }
+        }
+
         @JavascriptInterface
         public String getPref(final String key, final String def) {
             try {

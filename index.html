@@ -401,8 +401,35 @@
         </label>
       </div>
 
+      <div class="as-row as-update">
+        <div class="as-update-info">
+          <div class="as-label">Обновления</div>
+          <p class="rp-note" id="updateStatus">Версия 1.3.0</p>
+        </div>
+        <button id="updateCheckBtn" class="pill-btn small" type="button">Проверить обновления</button>
+      </div>
+
       <div class="modal-actions">
         <button id="appSettingsClose" class="pill-btn primary" type="button">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ОБНОВЛЕНИЕ ИЗ РЕПОЗИТОРИЯ -->
+  <div id="updateDialog" class="modal" aria-hidden="true">
+    <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+      <div class="update-kicker" id="updateKicker">Обновление из репозитория</div>
+      <h2 id="updateTitle" class="modal-title">Доступна новая версия</h2>
+      <p id="updateText" class="confirm-text"></p>
+      <div class="update-ver-row">
+        <span class="update-ver current" id="updateCurrent">1.3.0</span>
+        <span class="update-ver-arrow" aria-hidden="true">→</span>
+        <strong class="update-ver fresh" id="updateLatest"></strong>
+      </div>
+      <p id="updateFile" class="dlg-hint" style="display:none"></p>
+      <div class="modal-actions">
+        <button id="updateLater" class="pill-btn ghost" type="button">Позже</button>
+        <button id="updateDownload" class="pill-btn primary" type="button">Скачать</button>
       </div>
     </div>
   </div>
