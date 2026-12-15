@@ -116,6 +116,9 @@ body {
   gap: 18px;
   scrollbar-width: thin;
   scrollbar-color: #5a4434 transparent;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .thumbs::-webkit-scrollbar { width: 6px; }
@@ -128,7 +131,8 @@ body {
   width: 100%;
   transition: transform 0.18s ease, opacity 0.15s ease;
   transform: rotate(-1.1deg);
-  touch-action: none;
+  /* вертикальный свайп пальцем прокручивает список листов; перетаскивание в корзину — горизонтальное */
+  touch-action: pan-y;
 }
 
 .thumb:nth-child(even) { transform: rotate(0.9deg); }
@@ -146,6 +150,7 @@ body {
   background: transparent;
   text-align: left;
   cursor: pointer;
+  touch-action: pan-y;
 }
 
 .thumb-open:focus { outline: none; }

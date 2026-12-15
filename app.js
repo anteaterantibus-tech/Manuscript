@@ -209,7 +209,19 @@
   let lastCompleted = -1;
   let prevValue = '';
   let lastKeyClick = -1000;
-  let soundOn = true;
+  const SOUND_KEY = 'typewriter.sound.v1';
+  function loadSoundOn() {
+    try {
+      const v = localStorage.getItem(SOUND_KEY);
+      if (v === '0') return false;
+      if (v === '1') return true;
+    } catch (e) {}
+    return true;
+  }
+  let soundOn = loadSoundOn();
+  function saveSoundOn() {
+    try { localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); } catch (e) {}
+  }
 
   /* ---------- проекты ---------- */
 
@@ -1441,7 +1453,15 @@ let dlgTemplate = 'free';
     const d = thumbDrag;
     if (!d || e.pointerId !== d.pointerId) return;
     if (!d.dragged) {
-      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 8) return;
+      const dx = e.clientX - d.startX;
+      const dy = e.clientY - d.startY;
+      if (Math.hypot(dx, dy) < 8) return;
+      // на сенсорном экране вертикальный свайп — это прокрутка списка листов, а не перетаскивание
+      if ((e.pointerType === 'touch' || e.pointerType === 'pen') && Math.abs(dy) >= Math.abs(dx)) {
+        suppressThumbClickUntil = performance.now() + 350;
+        cleanupThumbDrag();
+        return;
+      }
       d.dragged = true;
       const cvSrc = d.thumbEl.querySelector('canvas');
       if (!cvSrc) return;
@@ -3532,6 +3552,7 @@ let dlgTemplate = 'free';
   }
   if (appSoundOnEl) appSoundOnEl.addEventListener('change', () => {
     soundOn = appSoundOnEl.checked;
+    saveSoundOn();
     updateSoundUi();
     if (soundOn) { ensureAudio(); playClick(0.85, 1); }
   });
