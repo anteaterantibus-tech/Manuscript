@@ -2543,6 +2543,7 @@ let dlgTemplate = 'free';
   }
 
   // Клавиатура
+  let lastShiftBackspaceAt = 0;
   window.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
     if (appSettingsDialog && appSettingsDialog.classList.contains('open')) {
@@ -2593,6 +2594,7 @@ let dlgTemplate = 'free';
     // Настоящее удаление в режиме машинки: Shift+Backspace — символ, Ctrl+Backspace — слово
     if (e.key === 'Backspace' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
+      lastShiftBackspaceAt = performance.now();
       ensureAudio();
       playClick(0.68, 0.7);
       lastKeyClick = performance.now();
@@ -2675,6 +2677,24 @@ let dlgTemplate = 'free';
     const play = !isLineBreak && (now - lastKeyClick > 45);
     processChange(play);
   });
+
+  // Некоторые браузеры/оболочки перехватывают Shift+Backspace до keydown —
+  // ловим его на keyup как запасной вариант (если keydown уже обработал, пропускаем)
+  window.addEventListener('keyup', (e) => {
+    if (e.key !== 'Backspace' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (performance.now() - lastShiftBackspaceAt < 350) return;
+    if (hubVisible) return;
+    if ((appSettingsDialog && appSettingsDialog.classList.contains('open')) || confirmDialog.classList.contains('open')) return;
+    const ae = document.activeElement;
+    if (ae && ae !== ta && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && (ae.type === 'text' || ae.type === 'search' || ae.type === 'number')))) return;
+    lastShiftBackspaceAt = performance.now();
+    ensureAudio();
+    playClick(0.68, 0.7);
+    lastKeyClick = performance.now();
+    jiggle();
+    deleteBackwardReal(false);
+    e.preventDefault();
+  }, true);
 
   // Экранная клавиатура Android: Backspace приходит как beforeinput
   ta.addEventListener('beforeinput', (e) => {
