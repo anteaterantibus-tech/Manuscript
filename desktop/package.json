@@ -7,10 +7,54 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "package": "electron-packager . Manuscript --platform=win32 --arch=x64 --out=dist --overwrite --win32metadata.CompanyName=Manuscript --win32metadata.FileDescription=Manuscript --win32metadata.ProductName=Manuscript"
+    "package": "electron-packager . Manuscript --platform=win32 --arch=x64 --out=dist --overwrite --win32metadata.CompanyName=Manuscript --win32metadata.FileDescription=Manuscript --win32metadata.ProductName=Manuscript",
+    "installer": "electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "ru.mashinka.manuscript",
+    "productName": "Manuscript",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "files": [
+      "main.js",
+      "server.js",
+      "app.js",
+      "index.html",
+      "styles.css",
+      "fonts.css",
+      "fonts/**/*",
+      "spell/**/*",
+      "icon.ico",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "Manuscript-Setup-${version}-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Manuscript",
+      "uninstallDisplayName": "Manuscript",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

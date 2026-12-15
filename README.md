@@ -6,6 +6,17 @@
 
 Веб-презентация проекта: `presentation/index.html` — откройте в браузере, листается стрелками, пробелом или свайпом.
 
+## Скачать
+
+Готовые сборки — в разделе [Releases](https://github.com/anteaterantibus-tech/Manuscript/releases/latest) (версия 1.2.0):
+
+| Платформа | Файл | Размер | Как запустить |
+|---|---|---|---|
+| **Windows 10/11 x64** | `Manuscript-Setup-1.2.0-x64.exe` | ≈ 117 МБ | Запустите установщик. Установка в профиль пользователя (без прав администратора), ярлыки на рабочем столе и в меню «Пуск». |
+| **Android 7.0+** | `Manuscript-1.2.0-android.apk` | ≈ 1,2 МБ | Разрешите установку из неизвестных источников и откройте APK. |
+
+В сборках нет предустановленного сервера, токенов и пользовательских проектов. Установщик Windows без коммерческой подписи кода, поэтому SmartScreen может показать предупреждение. При удалении программы данные в профиле пользователя сохраняются.
+
 ## Возможности
 
 - **Проекты и обложки** — создание проектов, название, своя или готовая обложка, статус проекта печатью поверх обложки: `НОВЫЙ`, `В РАБОТЕ`, `НА ПАУЗЕ`, `ЗАКОНЧЕН`.
@@ -51,10 +62,11 @@ node server.js
 cd desktop
 npm install
 npm start            # запуск
-npm run package      # сборка dist\Manuscript-win32-x64\Manuscript.exe
+npm run package      # портативная сборка dist\Manuscript-win32-x64\Manuscript.exe
+npm run installer    # установщик NSIS dist-installer\Manuscript-Setup-1.2.0-x64.exe
 ```
 
-Или из корня репозитория: `powershell -ExecutionPolicy Bypass -File desktop\build-pc.ps1` (после `npm install` в `desktop/`).
+Или из корня репозитория: `powershell -ExecutionPolicy Bypass -File desktop\build-pc.ps1` (после `npm install` в `desktop/`; скрипт копирует веб-файлы в `desktop/`, после чего доступна команда `npm run installer`).
 
 ПК-приложение поднимает локальный сервер на `127.0.0.1:4123`, данные хранит в профиле пользователя (`userData/data`), а не в папке программы.
 
@@ -129,6 +141,17 @@ node server.js
 
 Web presentation: `presentation/index.html` — open it in a browser and navigate with arrow keys, Space or swipe.
 
+### Download
+
+Ready-to-use builds are available in [Releases](https://github.com/anteaterantibus-tech/Manuscript/releases/latest) (version 1.2.0):
+
+| Platform | File | Size | How to run |
+|---|---|---|---|
+| **Windows 10/11 x64** | `Manuscript-Setup-1.2.0-x64.exe` | ≈ 117 MB | Run the installer. It installs per user (no administrator rights required) and creates Desktop and Start Menu shortcuts. |
+| **Android 7.0+** | `Manuscript-1.2.0-android.apk` | ≈ 1.2 MB | Allow installs from unknown sources and open the APK. |
+
+The builds contain no preconfigured server, tokens or user projects. The Windows installer is not commercially code-signed, so SmartScreen may show a warning. Uninstalling the app keeps your data in the user profile.
+
 ### Features
 
 - **Projects and covers** — create projects, set a title, upload or pick a cover, and stamp a project status on the cover: `NEW`, `IN PROGRESS`, `ON HOLD`, `FINISHED` (Russian UI: `НОВЫЙ`, `В РАБОТЕ`, `НА ПАУЗЕ`, `ЗАКОНЧЕН`).
@@ -172,10 +195,11 @@ node server.js
 cd desktop
 npm install
 npm start            # run
-npm run package      # build dist\Manuscript-win32-x64\Manuscript.exe
+npm run package      # portable build dist\Manuscript-win32-x64\Manuscript.exe
+npm run installer    # NSIS installer dist-installer\Manuscript-Setup-1.2.0-x64.exe
 ```
 
-Or from the repo root: `powershell -ExecutionPolicy Bypass -File desktop\build-pc.ps1` (after `npm install` in `desktop/`). The desktop app starts a local server on `127.0.0.1:4123` and stores data in the user profile (`userData/data`), not next to the executable.
+Or from the repo root: `powershell -ExecutionPolicy Bypass -File desktop\build-pc.ps1` (after `npm install` in `desktop/`; it copies the web files into `desktop/`, after which `npm run installer` is available). The desktop app starts a local server on `127.0.0.1:4123` and stores data in the user profile (`userData/data`), not next to the executable.
 
 **Android (APK):** supports Android 7.0+ (API 24+), landscape and portrait orientation; an up-to-date Android System WebView from Play Store is recommended. Requires JDK 11+, Python 3 and Android SDK (build-tools and platform `android-12`). Set `ANDROID_SDK_ROOT` or `ANDROID_HOME` (or place the SDK in `android-sdk/`), then run:
 
