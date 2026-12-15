@@ -547,6 +547,76 @@ body.dragging-page .trash-zone .trash-ico { filter: none; opacity: 1; }
   box-shadow: 0 0 0 1px rgba(226, 168, 70, 0.25);
 }
 
+/* проверка орфографии: красный пунктир под словом */
+.ch.spell {
+  position: relative;
+}
+
+.ch.spell::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  height: 2px;
+  background-image: repeating-linear-gradient(90deg, rgba(214, 72, 58, 0.9) 0 2px, transparent 2px 4px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.spell-popup {
+  position: fixed;
+  z-index: 420;
+  display: none;
+  min-width: 150px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--app-border-strong, rgba(230, 210, 180, 0.22));
+  background: var(--panel-solid, rgba(25, 18, 14, 0.97));
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.62);
+  color: var(--app-text, #f3e7d4);
+  font-family: "Segoe UI", Roboto, system-ui, sans-serif;
+}
+
+.spell-popup.open { display: block; }
+
+.spell-head {
+  padding: 5px 9px 7px;
+  font-family: "Courier New", Courier, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--app-text-dim, #a48b71);
+  border-bottom: 1px solid var(--app-border, rgba(230, 210, 180, 0.16));
+  margin-bottom: 4px;
+  text-decoration: line-through;
+  text-decoration-color: rgba(214, 72, 58, 0.7);
+}
+
+.spell-opt {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-text, #f3e7d4);
+  font-family: "Courier New", Courier, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spell-opt:hover { background: var(--accent-soft, rgba(233, 223, 207, 0.1)); color: var(--accent, #fff0de); }
+
+.spell-empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--app-text-soft, #cbb69d);
+}
+
 /* зачёркивание исправлений в режиме эмуляции печатной машинки */
 .ch.struck {
   position: relative;

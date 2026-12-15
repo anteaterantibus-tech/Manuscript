@@ -152,6 +152,7 @@
     weight: 700,
     color: '#1c1926',
     rough: true,
+    spell: true,
   };
 
   function loadCfg(key, defaults, sanitize) {
@@ -182,6 +183,7 @@
     c.weight = Number(c.weight) === 400 ? 400 : 700;
     if (!/^#[0-9a-f]{6}$/i.test(c.color || '')) c.color = FONT_DEFAULTS.color;
     c.rough = !!c.rough;
+    c.spell = c.spell !== false;
     return c;
   }
 
@@ -711,6 +713,7 @@
     'Чернила': 'Ink',
     'Неровность печати (дрожание литер)': 'Typewriter emulation mode',
     'Режим эмуляции печатной машинки': 'Typewriter emulation mode',
+    'Проверка орфографии (RU / EN)': 'Spell check (RU / EN)',
     'Сбросить шрифт': 'Reset font',
     'Шрифт и линейка сохраняются в каждом проекте отдельно.': 'Font and ruler settings are saved per project.',
     'Шаблон задаётся при создании проекта и не меняется.': 'The template is chosen when creating the project and cannot be changed.',
@@ -1358,6 +1361,195 @@ let dlgTemplate = 'free';
     });
   }
 
+  /* ============================================================
+     ПРОВЕРКА ОРФОГРАФИИ (RU / EN, Hunspell-словари, офлайн)
+     ============================================================ */
+
+  const SPELL_WORD_RE = /[A-Za-zА-Яа-яЁё]+(?:['’-][A-Za-zА-Яа-яЁё]+)*/g;
+  let misspelledSet = new Set();
+  let spellTimer = 0;
+  const spellState = { ru: null, en: null, loading: null, failed: false };
+  const spellPopupEl = $('spellPopup');
+  let spellPopup = null;
+
+  function loadSpellScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('spell: ' + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensureSpell() {
+    if (spellState.ru || spellState.en || spellState.failed) return spellState.loading || Promise.resolve();
+    if (spellState.loading) return spellState.loading;
+    spellState.loading = (async () => {
+      try {
+        if (!window.nspell) await loadSpellScript('spell/nspell.js');
+        if (!window.MASHINKA_DICT_EN) await loadSpellScript('spell/dict-en.js');
+        if (!window.MASHINKA_DICT_RU) await loadSpellScript('spell/dict-ru.js');
+        if (window.nspell) {
+          if (window.MASHINKA_DICT_EN && !spellState.en) {
+            spellState.en = window.nspell(window.MASHINKA_DICT_EN.aff, window.MASHINKA_DICT_EN.dic);
+          }
+          if (window.MASHINKA_DICT_RU && !spellState.ru) {
+            spellState.ru = window.nspell(window.MASHINKA_DICT_RU.aff, window.MASHINKA_DICT_RU.dic);
+          }
+        }
+      } catch (e) {
+        spellState.failed = true;
+        console.warn('Проверка орфографии недоступна:', e && e.message ? e.message : e);
+      }
+      spellState.loading = null;
+      scheduleSpellCheck(30);
+    })();
+    return spellState.loading;
+  }
+
+  function clearSpellMarks() {
+    misspelledSet = new Set();
+    const spans = typedEl.getElementsByClassName('ch');
+    for (let i = 0; i < spans.length; i++) spans[i].classList.remove('spell');
+  }
+
+  function applySpellMarks() {
+    const spans = typedEl.getElementsByClassName('ch');
+    for (let i = 0; i < spans.length; i++) {
+      const sp = spans[i];
+      const gi = sp._gi;
+      if (gi === undefined) continue;
+      if (misspelledSet.has(gi)) sp.classList.add('spell');
+      else sp.classList.remove('spell');
+    }
+  }
+
+  function runSpellCheck() {
+    spellTimer = 0;
+    if (!fontCfg.spell || !layout || !geo || hubVisible) {
+      clearSpellMarks();
+      return;
+    }
+    if (!spellState.ru && !spellState.en) {
+      ensureSpell();
+      return;
+    }
+    const next = new Set();
+    const rows = geo.rows;
+    const startLine = curPage * rows;
+    const endLine = Math.min(layout.lines.length, startLine + rows);
+    for (let li = startLine; li < endLine; li++) {
+      const L = layout.lines[li];
+      if (!L || !L.text) continue;
+      SPELL_WORD_RE.lastIndex = 0;
+      let m;
+      while ((m = SPELL_WORD_RE.exec(L.text))) {
+        const word = m[0];
+        const hasCyr = /[А-Яа-яЁё]/.test(word);
+        const hasLat = /[A-Za-z]/.test(word);
+        if (hasCyr === hasLat) continue;
+        const checker = hasCyr ? spellState.ru : spellState.en;
+        if (!checker) continue;
+        if (checker.correct(word)) continue;
+        const base = L.start + m.index;
+        for (let k = 0; k < word.length; k++) next.add(base + k);
+      }
+    }
+    misspelledSet = next;
+    applySpellMarks();
+  }
+
+  function scheduleSpellCheck(delay) {
+    if (spellTimer) clearTimeout(spellTimer);
+    spellTimer = setTimeout(runSpellCheck, delay == null ? 180 : delay);
+  }
+
+  function closeSpellPopup() {
+    if (!spellPopupEl) return;
+    spellPopupEl.classList.remove('open');
+    spellPopupEl.setAttribute('aria-hidden', 'true');
+    spellPopupEl.innerHTML = '';
+    spellPopup = null;
+  }
+
+  function replaceSpellWord(from, to, word) {
+    ta.focus({ preventScroll: true });
+    const v = ta.value;
+    if (from < 0 || to > v.length || from >= to) return;
+    ta.setRangeText(word, from, to, 'end');
+    processChange(false);
+    closeSpellPopup();
+  }
+
+  function openSpellPopupAt(word, from, to, x, y) {
+    if (!spellPopupEl) return;
+    const hasCyr = /[А-Яа-яЁё]/.test(word);
+    const checker = hasCyr ? spellState.ru : spellState.en;
+    if (!checker) return;
+    let suggestions = [];
+    try { suggestions = checker.suggest(word).slice(0, 7); } catch (e) { suggestions = []; }
+    spellPopupEl.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'spell-head';
+    head.textContent = word;
+    spellPopupEl.appendChild(head);
+    if (suggestions.length) {
+      for (const s of suggestions) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'spell-opt';
+        b.textContent = s;
+        b.addEventListener('click', () => replaceSpellWord(from, to, s));
+        spellPopupEl.appendChild(b);
+      }
+    } else {
+      const none = document.createElement('div');
+      none.className = 'spell-empty';
+      none.textContent = 'Нет вариантов';
+      spellPopupEl.appendChild(none);
+    }
+    spellPopupEl.classList.add('open');
+    spellPopupEl.setAttribute('aria-hidden', 'false');
+    spellPopup = { word: word, from: from, to: to };
+    const r = spellPopupEl.getBoundingClientRect();
+    let left = Math.max(8, Math.min(window.innerWidth - r.width - 8, x - r.width / 2));
+    let top = y + 16;
+    if (top + r.height > window.innerHeight - 8) top = Math.max(8, y - r.height - 16);
+    spellPopupEl.style.left = left + 'px';
+    spellPopupEl.style.top = top + 'px';
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!spellPopupEl || !spellPopupEl.classList.contains('open')) return;
+    if (!spellPopupEl.contains(e.target)) closeSpellPopup();
+  }, true);
+
+  function showSpellPopupForWord(sp, x, y) {
+    if (!sp || sp._gi == null || !ta.value.slice(sp._gi, sp._gi + 1)) return;
+    const range = wordRangeAt(sp._gi);
+    if (range.end <= range.start) return;
+    const word = ta.value.slice(range.start, range.end);
+    openSpellPopupAt(word, range.start, range.end, x, y);
+  }
+
+  typedEl.addEventListener('contextmenu', (e) => {
+    const sp = e.target.closest('.ch.spell');
+    if (!sp) return;
+    e.preventDefault();
+    showSpellPopupForWord(sp, e.clientX, e.clientY);
+  });
+
+  // Тап по подчёркнутому слову (планшет/телефон) — показать варианты замены
+  typedEl.addEventListener('click', (e) => {
+    const sp = e.target.closest('.ch.spell');
+    if (!sp) return;
+    if (ta.selectionStart !== ta.selectionEnd) return;
+    const r = sp.getBoundingClientRect();
+    showSpellPopupForWord(sp, r.left + r.width / 2, r.bottom);
+  });
+
   function render(opts = {}) {
     if (!geo) return;
 
@@ -1388,6 +1580,7 @@ let dlgTemplate = 'free';
       playSheetOut();
     } else if (opts.live && !pageChanged && r > oldRow) {
       playLineFeed();
+      playBell(0.6);
     }
 
     layout = newLayout;
@@ -1406,6 +1599,8 @@ let dlgTemplate = 'free';
         const sp = document.createElement('span');
         sp.className = 'ch';
         sp.textContent = ch;
+        sp._gi = gi;
+        if (misspelledSet.has(gi)) sp.classList.add('spell');
         if (ch !== ' ' && fontCfg.rough) {
           const rnd = hash(gi);
           const rnd2 = hash(gi * 31 + 7);
@@ -1449,11 +1644,6 @@ let dlgTemplate = 'free';
       requestAnimationFrame(() => sheet.classList.remove('no-anim'));
     }
 
-    // Колокольчик у правого края
-    if (opts.live && !pageChanged && ff >= 0 && loc.col + curIndent === geo.cols - 3) {
-      playBell(0.7);
-    }
-
     curPage = newPage;
     curLine = loc.li;
 
@@ -1461,6 +1651,7 @@ let dlgTemplate = 'free';
 
     updateRail();
     exportAll.disabled = exportablePages().length === 0;
+    scheduleSpellCheck();
   }
 
   /* ============================================================
@@ -2393,6 +2584,7 @@ let dlgTemplate = 'free';
 
   // Обработка изменения текста: вычисляем, что именно впечатано
   function processChange(playSound) {
+    if (spellPopup) closeSpellPopup();
     const nv = ta.value;
     const ov = prevValue;
     let p = 0;
@@ -2546,6 +2738,7 @@ let dlgTemplate = 'free';
   let lastShiftBackspaceAt = 0;
   window.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
+    if (e.key === 'Escape' && spellPopup) closeSpellPopup();
     if (appSettingsDialog && appSettingsDialog.classList.contains('open')) {
       if (e.key === 'Escape') { e.preventDefault(); closeAppSettings(); }
       return;
@@ -3709,6 +3902,7 @@ let dlgTemplate = 'free';
   const inkColorsEl = $('inkColors');
   const inkColorEl = $('inkColor');
   const fontRoughEl = $('fontRough');
+  const fontSpellEl = $('fontSpell');
   const fontResetEl = $('fontReset');
 
   const ruleOnEl = $('ruleOn');
@@ -3803,6 +3997,7 @@ let dlgTemplate = 'free';
     inkColorsEl.querySelectorAll('.swatch[data-color]').forEach((b) => b.classList.toggle('active', b.dataset.color.toLowerCase() === fontCfg.color.toLowerCase()));
     inkColorEl.value = fontCfg.color;
     fontRoughEl.checked = fontCfg.rough;
+    if (fontSpellEl) fontSpellEl.checked = fontCfg.spell !== false;
   }
 
   function syncRuleControls() {
@@ -3880,6 +4075,14 @@ let dlgTemplate = 'free';
   });
   inkColorEl.addEventListener('change', () => { onFontChanged(false); });
   fontRoughEl.addEventListener('change', () => { fontCfg.rough = fontRoughEl.checked; onFontChanged(false); });
+  if (fontSpellEl) fontSpellEl.addEventListener('change', () => {
+    fontCfg.spell = fontSpellEl.checked;
+    persistProjectTextSettings();
+    syncFontControls();
+    if (fontCfg.spell) ensureSpell();
+    else clearSpellMarks();
+    scheduleSpellCheck(30);
+  });
   fontResetEl.addEventListener('click', () => { Object.assign(fontCfg, FONT_DEFAULTS); onFontChanged(true); });
 
   // линейка

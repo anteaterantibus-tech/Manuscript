@@ -1,6 +1,5 @@
-# Build Windows desktop app "Manuscript" (Electron) from the web sources.
-# Run from the repository root:  powershell -ExecutionPolicy Bypass -File desktop\build-pc.ps1
-# Requires: Node.js (npm install in desktop\ first).
+# Build Windows desktop app "Mashinka" (Electron) from the web prototype.
+# Run:  powershell -ExecutionPolicy Bypass -File typewriter\desktop\build-pc.ps1
 $ErrorActionPreference = "Continue"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $web = Split-Path -Parent $here
@@ -10,6 +9,10 @@ foreach ($f in @("index.html","styles.css","app.js","fonts.css","server.js")) {
 }
 if (Test-Path (Join-Path $here "fonts")) { Remove-Item -Recurse -Force (Join-Path $here "fonts") }
 Copy-Item (Join-Path $web "fonts") (Join-Path $here "fonts") -Recurse -Force
+if (Test-Path (Join-Path $web "spell")) {
+    if (Test-Path (Join-Path $here "spell")) { Remove-Item -Recurse -Force (Join-Path $here "spell") }
+    Copy-Item (Join-Path $web "spell") (Join-Path $here "spell") -Recurse -Force
+}
 
 Push-Location $here
 & npx electron-packager . Manuscript --platform=win32 --arch=x64 --out=dist --overwrite `

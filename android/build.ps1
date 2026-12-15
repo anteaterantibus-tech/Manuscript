@@ -1,7 +1,5 @@
-# Build APK "Manuscript" from the web sources without Gradle (aapt2 + javac + d8 + apksigner).
-# Run from the repository root:  powershell -ExecutionPolicy Bypass -File android\build.ps1
-# Requires: JDK 11+, Python 3, Android SDK build-tools + platform android-12.
-# SDK path: set ANDROID_SDK_ROOT / ANDROID_HOME or put it in .\android-sdk.
+# Build APK "Mashinka" from the web prototype without Gradle (aapt2 + javac + d8 + apksigner).
+# Run:  powershell -ExecutionPolicy Bypass -File typewriter\android\build.ps1
 $ErrorActionPreference = "Continue"
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -22,6 +20,10 @@ foreach ($f in @("index.html","styles.css","app.js","fonts.css")) {
     Copy-Item (Join-Path $web $f) (Join-Path "$here\assets\www" $f) -Force
 }
 Copy-Item (Join-Path $web "fonts\*.woff2") "$here\assets\www\fonts" -Force
+if (Test-Path (Join-Path $web "spell")) {
+    New-Item -ItemType Directory -Force -Path "$here\assets\www\spell" | Out-Null
+    Copy-Item (Join-Path $web "spell\*") "$here\assets\www\spell" -Force
+}
 
 # 2. Compile resources
 Write-Host "== aapt2 compile =="

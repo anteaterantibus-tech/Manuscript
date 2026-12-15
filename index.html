@@ -160,6 +160,11 @@
             <span>Режим эмуляции печатной машинки</span>
           </label>
 
+          <label class="rp-check">
+            <input type="checkbox" id="fontSpell" checked>
+            <span>Проверка орфографии (RU / EN)</span>
+          </label>
+
           <button type="button" id="fontReset" class="rp-reset">Сбросить шрифт</button>
         </div>
 
@@ -416,6 +421,8 @@
 
   <!-- симуляция освещения поверх всего приложения (под модальными окнами) -->
   <div class="lighting" id="lighting" aria-hidden="true"></div>
+
+  <div id="spellPopup" class="spell-popup" aria-hidden="true"></div>
 
   <script src="app.js"></script>
 </body>
