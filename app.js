@@ -785,15 +785,32 @@ let dlgTemplate = 'free';
     return { pw, ph, padX, padL, padR, padTop, padBot, fs, lh, cw, cols, rows, ratio };
   }
 
+  // «Стабильная» высота сцены: экранная клавиатура на планшете уменьшает окно по высоте,
+  // но лист и шрифт не должны из-за этого мельчать — меняем только положение машинки/листа.
+  let stageStableW = 0;
+  let stageStableH = 0;
+
   function resize() {
     const sw = stage.clientWidth;
     const sh = stage.clientHeight;
     if (!sw || !sh) return;
 
+    const isAppView = /[?&]app=1\b/.test(location.search);
+    if (!stageStableW || sw !== stageStableW) {
+      stageStableW = sw;
+      stageStableH = sh;
+    } else if (sh > stageStableH) {
+      stageStableH = sh;
+    }
+    // в Android-приложении ширину/кегль листа считаем по стабильной высоте без клавиатуры;
+    // в браузере — как раньше, по текущей высоте окна
+    const layoutH = isAppView ? stageStableH : sh;
+
     const barH = Math.round(Math.max(54, Math.min(86, sh * 0.078)));
     const slot = sh - barH;
     const topLimit = 8;
-    const visibleH = slot - topLimit;
+    const barHForWidth = Math.round(Math.max(54, Math.min(86, layoutH * 0.078)));
+    const visibleH = Math.max(120, layoutH - barHForWidth - topLimit);
 
     // крупный портретный A4: шире, чем помещается по высоте, поэтому высокий лист
     // по мере набора поднимается снизу и верхние строки уходят за край экрана
