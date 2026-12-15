@@ -4,6 +4,8 @@
 
 «Манускрипт» — приложение для письма в стиле печатной машинки: листы A4, проекты с обложками, экспорт в PDF, темы оформления, симуляция освещения, шаблоны под разные виды текста, русский и английский интерфейс. Работает в браузере, на ПК (Windows, Electron) и на Android (APK).
 
+Веб-презентация проекта: `presentation/index.html` — откройте в браузере, листается стрелками, пробелом или свайпом.
+
 ## Возможности
 
 - **Проекты и обложки** — создание проектов, название, своя или готовая обложка, статус проекта печатью поверх обложки: `НОВЫЙ`, `В РАБОТЕ`, `НА ПАУЗЕ`, `ЗАКОНЧЕН`.
@@ -146,6 +148,8 @@ node server.js
 ## English
 
 **Manuscript** is a typewriter-style writing app: A4 sheets rising out of a typewriter, projects with covers, PDF export, design themes, lighting simulation, writing templates, and a Russian/English interface. It runs in the browser, on Windows (Electron) and on Android (APK).
+
+Web presentation: `presentation/index.html` — open it in a browser and navigate with arrow keys, Space or swipe.
 
 ### Features
 

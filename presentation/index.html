@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Манускрипт — веб-презентация</title>
+<style>
+  :root {
+    --bg-0: #120b08;
+    --bg-1: #23150f;
+    --bg-2: #3f261a;
+    --paper: #f3ead8;
+    --paper-2: #e7dbc4;
+    --ink: #1c1926;
+    --cream: #f3e7d4;
+    --muted: #bca88f;
+    --dim: #8f7862;
+    --line: rgba(230, 210, 180, 0.16);
+    --line-2: rgba(230, 210, 180, 0.28);
+    --red: #c44a3c;
+    --blue: #485e96;
+    --gold: #e2b23c;
+    --green: #2f8a55;
+    --mono: "Courier New", Courier, "Nimbus Mono PS", "Liberation Mono", monospace;
+    --sans: "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+    --serif: Georgia, "Times New Roman", serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: var(--bg-0);
+    color: var(--cream);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.55;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.35'/></svg>");
+    mix-blend-mode: overlay;
+  }
+
+  .deck {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    z-index: 1;
+  }
+
+  .slide {
+    position: absolute;
+    top: 0; right: 0; bottom: 0; left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(54px, 7vh, 86px) clamp(22px, 6vw, 84px) clamp(66px, 8vh, 96px);
+    background:
+      radial-gradient(ellipse 80% 65% at 50% 0%, var(--bg-2) 0%, var(--bg-1) 55%, var(--bg-0) 100%);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(18px) scale(0.992);
+    transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s;
+    overflow-y: auto;
+  }
+
+  .slide.active {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+  }
+
+  .slide.light {
+    color: var(--ink);
+    background:
+      radial-gradient(ellipse 85% 65% at 50% 0%, #f5f0e6 0%, #e1d9ca 58%, #c9bfad 100%);
+  }
+
+  .slide-inner {
+    width: min(1180px, 100%);
+    margin: auto;
+  }
+
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-family: var(--mono);
+    font-size: clamp(10px, 1vw, 12px);
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .slide.light .kicker { color: #7d705f; }
+  .kicker::before {
+    content: "";
+    width: 26px;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.6;
+  }
+
+  h1, h2, h3 { margin: 0; line-height: 1.08; }
+  h1 {
+    font-family: var(--serif);
+    font-size: clamp(42px, 8vw, 96px);
+    letter-spacing: 0.01em;
+    text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+  }
+  h2 {
+    font-family: var(--serif);
+    font-size: clamp(28px, 4.4vw, 54px);
+    letter-spacing: 0.01em;
+    margin-bottom: clamp(18px, 3vh, 34px);
+  }
+  h3 {
+    font-family: var(--mono);
+    font-size: clamp(14px, 1.35vw, 17px);
+    letter-spacing: 0.02em;
+    margin-bottom: 7px;
+  }
+  p {
+    margin: 0;
+    font-size: clamp(13.5px, 1.35vw, 17px);
+    line-height: 1.55;
+    color: var(--muted);
+  }
+  .slide.light p { color: #4d4338; }
+  strong { color: var(--cream); font-weight: 600; }
+  .slide.light strong { color: var(--ink); }
+
+  .lead {
+    max-width: 760px;
+    font-size: clamp(16px, 2vw, 23px);
+    line-height: 1.5;
+    color: #d9c7ae;
+    margin-top: 18px;
+  }
+
+  .grid { display: grid; gap: clamp(10px, 1.4vw, 18px); }
+  .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grid.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+  .card {
+    padding: clamp(13px, 1.7vw, 22px);
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.22);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.18);
+    min-width: 0;
+  }
+  .card p { font-size: clamp(12px, 1.15vw, 14.5px); line-height: 1.5; }
+  .card .num {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--gold);
+    display: block;
+    margin-bottom: 8px;
+  }
+  .card.hi {
+    border-color: rgba(226, 178, 60, 0.35);
+    background: linear-gradient(180deg, rgba(226, 178, 60, 0.08), rgba(0, 0, 0, 0.18));
+  }
+
+  .big-stat {
+    font-family: var(--serif);
+    font-size: clamp(36px, 5.2vw, 68px);
+    line-height: 1;
+    color: var(--cream);
+    margin-bottom: 6px;
+  }
+  .slide.light .big-stat { color: var(--ink); }
+
+  /* --- титульный слайд --- */
+  .title-slide { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr); gap: clamp(24px, 4vw, 64px); align-items: center; }
+  .title-slide h1 { font-size: clamp(50px, 9vw, 112px); }
+  .title-sub {
+    margin-top: 18px;
+    font-family: var(--mono);
+    font-size: clamp(13px, 1.5vw, 18px);
+    line-height: 1.55;
+    color: var(--muted);
+    max-width: 560px;
+  }
+  .title-meta { margin-top: clamp(22px, 4vh, 40px); display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line-2);
+    background: rgba(0, 0, 0, 0.18);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--cream);
+    white-space: nowrap;
+  }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
+
+  .paper-stage {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    min-height: 300px;
+    padding-bottom: 42px;
+  }
+  .paper {
+    width: min(310px, 70vw);
+    aspect-ratio: 210 / 297;
+    background: linear-gradient(180deg, #fbf7ee 0%, #f3ead7 60%, #ede0c8 100%);
+    border-radius: 2px;
+    box-shadow: 0 2px 5px rgba(0,0,0,.35), 0 24px 50px rgba(0,0,0,.55);
+    padding: 26px 22px;
+    transform: rotate(-2.5deg);
+    position: relative;
+    color: var(--ink);
+    overflow: hidden;
+  }
+  .paper::before {
+    content: "";
+    position: absolute;
+    left: 34px; top: 20px; bottom: 16px;
+    width: 1px;
+    background: rgba(186, 66, 66, 0.3);
+  }
+  .paper::after {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 60px; bottom: 0;
+    background: repeating-linear-gradient(to bottom, transparent 0 27px, rgba(72, 94, 150, 0.2) 27px 28px);
+    pointer-events: none;
+  }
+  .paper .ptitle {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.22em;
+    color: #7c654f;
+    margin-bottom: 34px;
+    position: relative;
+    z-index: 1;
+  }
+  .paper .ptext {
+    position: relative;
+    z-index: 1;
+    font-family: var(--mono);
+    font-size: clamp(11px, 1.1vw, 14px);
+    font-weight: 700;
+    line-height: 28px;
+    white-space: pre-wrap;
+  }
+  .paper .ptext::after {
+    content: "";
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 3px;
+    vertical-align: -0.16em;
+    background: var(--ink);
+    animation: blink 1.05s steps(1, end) infinite;
+  }
+  @keyframes blink { 0%, 55% { opacity: .85; } 56%, 100% { opacity: 0; } }
+  .stamp {
+    position: absolute;
+    top: 54px; right: 20px;
+    z-index: 2;
+    padding: 4px 9px;
+    border: 2.5px double #3a72c4;
+    border-radius: 4px;
+    color: #3a72c4;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transform: rotate(-9deg);
+    opacity: 0.85;
+    background: rgba(255,255,255,.25);
+  }
+  .machine-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    width: min(360px, 82vw);
+    height: 46px;
+    border-radius: 12px 12px 8px 8px;
+    background: linear-gradient(180deg, #352a24, #1a1310);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: #b9a58e;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.16em;
+  }
+  .machine-bar i { width: 10px; height: 10px; border-radius: 50%; background: #0b0807; box-shadow: inset 0 1px 2px rgba(255,255,255,.14); }
+  .machine-bar .lever { position: absolute; right: -8px; top: 9px; width: 12px; height: 26px; border-radius: 4px; background: #e9dfcf; box-shadow: 0 3px 6px rgba(0,0,0,.4); }
+
+  /* --- шаблоны --- */
+  .tpl-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .tpl {
+    border-radius: 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tpl .sheet {
+    height: 92px;
+    border-radius: 2px;
+    background: var(--paper);
+    color: var(--ink);
+    padding: 9px 8px 8px 16px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 6px 14px rgba(0,0,0,.35);
+    font-family: var(--mono);
+    font-size: 8px;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  .tpl .sheet::before {
+    content: "";
+    position: absolute;
+    left: 10px; top: 7px; bottom: 7px;
+    width: 1px;
+    background: rgba(186, 66, 66, 0.3);
+  }
+  .tpl .sheet span { display: block; overflow: hidden; }
+  .tpl .sheet i { display: block; height: 1px; background: rgba(72, 94, 150, 0.25); margin: 4px 0; }
+  .tpl[data-t="book"] .sheet { background-image: repeating-linear-gradient(to bottom, transparent 0 10px, rgba(72,94,150,.18) 10px 11px); }
+  .tpl[data-t="book"] .sheet span:first-child { padding-left: 6px; }
+  .tpl[data-t="script"] .sheet { background: #f7f4ec; }
+  .tpl[data-t="script"] .sheet::before { display: none; }
+  .tpl[data-t="note"] .sheet { background-image: radial-gradient(circle, rgba(72,94,150,.3) 0.7px, transparent 0.8px); background-size: 7px 7px; }
+  .tpl[data-t="note"] .sheet::before { display: none; }
+  .tpl[data-t="poetry"] .sheet { background: #f8f2e4; text-align: center; padding-left: 8px; }
+  .tpl[data-t="poetry"] .sheet::before { display: none; }
+  .tpl[data-t="free"] .sheet { background-image: repeating-linear-gradient(to bottom, transparent 0 10px, rgba(72,94,150,.22) 10px 11px); }
+  .tpl h3 { font-size: 13px; margin: 0; }
+  .tpl p { font-size: 11px; line-height: 1.4; color: var(--muted); }
+  .tpl .tagfile { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; color: var(--gold); }
+
+  /* --- темы --- */
+  .theme-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .theme-card { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: rgba(0,0,0,.2); }
+  .theme-prev { height: 84px; position: relative; overflow: hidden; }
+  .theme-prev .tp-paper { position: absolute; left: 24%; right: 24%; top: 12px; bottom: 15px; border-radius: 1px; box-shadow: 0 3px 7px rgba(0,0,0,.4); }
+  .theme-prev .tp-mach { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; border-top: 1px solid rgba(255,255,255,.25); }
+  .theme-name { padding: 8px 10px 3px; font-family: var(--mono); font-weight: 700; font-size: 12px; }
+  .theme-desc { padding: 0 10px 10px; font-size: 10.5px; line-height: 1.35; color: var(--muted); }
+  .lighting-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .light-chip { border: 1px solid var(--line); border-radius: 10px; padding: 7px 8px; display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .light-chip i { width: 26px; height: 18px; border-radius: 4px; display: block; flex: 0 0 auto; }
+
+  /* --- платформы --- */
+  .platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .platform { border-radius: 14px; border: 1px solid var(--line); background: rgba(0,0,0,.22); padding: 16px; }
+  .platform .ico { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-weight: 700; font-size: 17px; color: var(--ink); background: var(--paper); margin-bottom: 12px; }
+  .platform h3 { font-size: 16px; margin-bottom: 8px; }
+  .platform p { font-size: 13px; line-height: 1.5; }
+  .platform ul { margin: 10px 0 0; padding: 0 0 0 16px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+  .platform li { margin-bottom: 3px; }
+
+  /* --- синхронизация --- */
+  .sync-diagram { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .sync-node { border: 1px solid var(--line-2); border-radius: 12px; padding: 12px; text-align: center; background: rgba(0,0,0,.22); }
+  .sync-node .n { font-family: var(--mono); font-size: 10px; letter-spacing: .12em; color: var(--gold); display: block; margin-bottom: 5px; }
+  .sync-node strong { display: block; font-size: 14px; }
+  .sync-node small { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .sync-arrow { font-family: var(--mono); color: var(--muted); font-size: 16px; text-align: center; line-height: 1.2; }
+  .sync-arrow small { display: block; font-size: 9px; color: var(--dim); letter-spacing: .05em; margin-top: 2px; }
+  .step-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .step { border-left: 2px solid rgba(226, 178, 60, 0.55); padding: 3px 0 3px 11px; }
+  .step b { display: block; font-family: var(--mono); font-size: 11px; color: var(--gold); letter-spacing: .08em; margin-bottom: 3px; }
+  .step p { font-size: 12px; line-height: 1.45; }
+
+  /* --- бот --- */
+  .bot-layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 22px; align-items: center; }
+  .chat {
+    border-radius: 18px;
+    border: 1px solid var(--line-2);
+    background: #0f0c0a;
+    padding: 12px;
+    max-width: 380px;
+    margin-left: auto;
+    box-shadow: 0 24px 50px rgba(0,0,0,.45);
+  }
+  .chat-head { display: flex; align-items: center; gap: 10px; padding: 2px 4px 10px; border-bottom: 1px solid rgba(255,255,255,.07); margin-bottom: 10px; }
+  .chat-ava { width: 34px; height: 34px; border-radius: 50%; background: var(--paper); color: var(--ink); display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-weight: 700; font-size: 20px; }
+  .chat-head b { display: block; font-size: 13px; }
+  .chat-head small { display: block; font-size: 10px; color: var(--dim); }
+  .msg { max-width: 88%; padding: 8px 10px; border-radius: 12px; font-size: 11.5px; line-height: 1.45; margin-bottom: 7px; }
+  .msg.in { background: #1f1916; color: #eadbc6; border-bottom-left-radius: 4px; }
+  .msg.out { background: #3a2a1d; color: #f3e7d4; margin-left: auto; border-bottom-right-radius: 4px; }
+  .kb { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 8px; }
+  .kb span { font-family: var(--mono); font-size: 10px; text-align: center; padding: 6px 4px; border-radius: 7px; background: rgba(255,255,255,.06); color: #d9c8b2; }
+  .kb span.wide { grid-column: 1 / -1; }
+  .code-chip { display: inline-block; font-family: var(--mono); font-weight: 700; letter-spacing: .12em; color: var(--ink); background: var(--paper); border-radius: 6px; padding: 3px 8px; font-size: 12px; margin: 3px 0; }
+
+  /* --- архитектура --- */
+  .arch-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 20px; align-items: start; }
+  .arch-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(0,0,0,.2); margin-bottom: 9px; }
+  .arch-box b { font-family: var(--mono); font-size: 12px; display: block; margin-bottom: 4px; }
+  .arch-box span { font-size: 12px; line-height: 1.45; color: var(--muted); display: block; }
+  .arch-arrow { text-align: center; color: var(--dim); font-family: var(--mono); font-size: 12px; margin: -3px 0 5px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fact { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: rgba(0,0,0,.2); }
+  .fact .big-stat { font-size: clamp(26px, 3vw, 38px); }
+
+  /* --- финал --- */
+  .final { text-align: center; }
+  .final h1 { font-size: clamp(54px, 10vw, 128px); margin-bottom: 10px; }
+  .final .lead { margin: 14px auto 0; }
+  .final-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 28px;
+    padding: 13px 22px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #f2e9d7, #d6c8ad);
+    color: #2b2119;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: clamp(12px, 1.4vw, 15px);
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    box-shadow: 0 5px 0 #7c6c55, 0 16px 30px rgba(0,0,0,.4);
+  }
+  .final-link:hover { filter: brightness(1.04); }
+
+  /* --- интерфейс показа --- */
+  .topbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px clamp(16px, 3vw, 34px);
+    pointer-events: none;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+  }
+  .topbar > * { pointer-events: auto; }
+  .brandmark { display: inline-flex; align-items: center; gap: 9px; color: var(--cream); opacity: .85; }
+  .brandmark .bm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px rgba(226,178,60,.5); }
+  .slide.light ~ .topbar .brandmark,
+  .slide.light ~ .topbar .pagecount { color: #4d4338; }
+  .top-right { display: flex; align-items: center; gap: 10px; }
+  .pagecount { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .icon-btn {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--line-2);
+    background: rgba(0,0,0,.28);
+    color: var(--cream);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: 15px;
+    transition: background .15s;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,.1); }
+
+  .bottom-nav {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px clamp(14px, 3vw, 34px) 16px;
+    pointer-events: none;
+  }
+  .bottom-nav > * { pointer-events: auto; }
+  .hint { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; color: var(--dim); }
+  .dots { display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; max-width: 55vw; }
+  .dotbtn {
+    width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%;
+    background: rgba(230, 210, 180, 0.26);
+    cursor: pointer;
+    transition: transform .15s, background .15s;
+  }
+  .dotbtn:hover { transform: scale(1.3); }
+  .dotbtn.active { background: var(--gold); transform: scale(1.35); box-shadow: 0 0 8px rgba(226,178,60,.55); }
+  .arrows { display: flex; gap: 8px; }
+  .arrows .icon-btn { width: 38px; height: 38px; }
+
+  .progress-track {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    height: 3px;
+    background: rgba(255,255,255,.06);
+    z-index: 31;
+  }
+  .progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--red)); transition: width .3s ease; }
+
+  @media (max-width: 900px) {
+    .title-slide { grid-template-columns: 1fr; }
+    .paper-stage { display: none; }
+    .grid.cols-4, .grid.cols-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tpl-grid, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .platforms { grid-template-columns: 1fr; }
+    .sync-diagram { grid-template-columns: 1fr; }
+    .sync-arrow { transform: rotate(90deg); padding: 2px 0; }
+    .step-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bot-layout, .arch-grid { grid-template-columns: 1fr; }
+    .chat { margin: 0 auto; }
+    .hint { display: none; }
+  }
+
+  @media (max-height: 620px) {
+    .slide { padding-top: 54px; padding-bottom: 64px; }
+    h2 { margin-bottom: 12px; }
+    .tpl .sheet { height: 66px; }
+    .theme-prev { height: 62px; }
+    .paper-stage { min-height: 220px; }
+    .paper { width: 220px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slide, .progress-bar { transition: none; }
+    .paper .ptext::after { animation: none; }
+  }
+
+  @media print {
+    html, body { height: auto; overflow: visible; background: #fff; }
+    .deck { height: auto; }
+    .slide { position: relative; display: flex !important; opacity: 1 !important; visibility: visible !important; transform: none !important; page-break-after: always; min-height: 100vh; }
+    .topbar, .bottom-nav, .progress-track { display: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="deck" id="deck" aria-live="polite">
+
+  <!-- 1. Титул -->
+  <section class="slide active" data-title="Манускрипт">
+    <div class="slide-inner title-slide">
+      <div>
+        <div class="kicker">Презентация проекта</div>
+        <h1>Манускрипт</h1>
+        <p class="title-sub">Печатная машинка для письма, которая живёт в браузере, на&nbsp;ПК и&nbsp;на Android. Лист A4 выезжает из машинки, текст становится документом, а&nbsp;лишнее остаётся за кадром.</p>
+        <div class="title-meta">
+          <span class="pill"><span class="dot"></span>Веб</span>
+          <span class="pill"><span class="dot"></span>Windows · Electron</span>
+          <span class="pill"><span class="dot"></span>Android 7+</span>
+          <span class="pill"><span class="dot"></span>RU / EN</span>
+        </div>
+      </div>
+      <div class="paper-stage" aria-hidden="true">
+        <div class="paper">
+          <div class="ptitle">МАНУСКРИПТ · МОДЕЛЬ П</div>
+          <div class="stamp">Новый</div>
+          <div class="ptext">Глава первая
+
+Бумага помнит
+каждое нажатие
+литеры…</div>
+        </div>
+        <div class="machine-bar"><i></i><i></i><i></i><span>ВЫТАЩИТЬ ЛИСТ</span><span class="lever"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Идея -->
+  <section class="slide" data-title="Идея">
+    <div class="slide-inner">
+      <div class="kicker">01 · Идея</div>
+      <h2>Писать, а не настраивать</h2>
+      <p class="lead">«Манускрипт» возвращает ощущение бумаги и&nbsp;механической машинки, но&nbsp;оставляет за&nbsp;спиной цифровые удобства: проекты, PDF, синхронизацию и&nbsp;работу без интернета.</p>
+      <div class="grid cols-3" style="margin-top: 24px">
+        <div class="card">
+          <span class="num">01</span>
+          <h3>Лист как объект</h3>
+          <p>Настоящая пропорция A4, линовка, поля, каретка и&nbsp;колокольчик у&nbsp;края строки. Лист поднимается снизу по мере набора.</p>
+        </div>
+        <div class="card">
+          <span class="num">02</span>
+          <h3>Ничего лишнего</h3>
+          <p>Нет панелей инструментов и&nbsp;настроек на&nbsp;каждый чих. Шрифт, линейка и&nbsp;вёрстка выбираются один раз для проекта.</p>
+        </div>
+        <div class="card">
+          <span class="num">03</span>
+          <h3>Проект — это документ</h3>
+          <p>У&nbsp;проекта есть обложка, статус и&nbsp;шаблон. Готовые листы уходят в&nbsp;колонку слева и&nbsp;возвращаются в&nbsp;машинку по&nbsp;клику.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Возможности -->
+  <section class="slide" data-title="Возможности">
+    <div class="slide-inner">
+      <div class="kicker">02 · Возможности</div>
+      <h2>Всё, что нужно для работы с текстом</h2>
+      <div class="grid cols-3">
+        <div class="card">
+          <span class="num">ПРОЕКТЫ</span>
+          <h3>Обложки и статусы</h3>
+          <p>Своя или готовая обложка, печать статуса поверх неё: «Новый», «В работе», «На паузе», «Закончен».</p>
+        </div>
+        <div class="card">
+          <span class="num">ПЕЧАТЬ</span>
+          <h3>Шрифт и линейка — в проекте</h3>
+          <p>Одно меню «Настройки печати»: шрифт, кегль, начертание, чернила, дрожание литер, тип и&nbsp;цвет линейки.</p>
+        </div>
+        <div class="card">
+          <span class="num">PDF</span>
+          <h3>Весь документ целиком</h3>
+          <p>Кнопка внизу собирает обложку и&nbsp;все листы с&nbsp;текстом в&nbsp;один PDF. Без внешних библиотек.</p>
+        </div>
+        <div class="card">
+          <span class="num">ПОМЕТКИ</span>
+          <h3>8 стикеров на полях</h3>
+          <p>Важно, вопрос, ключевое, готово, нравится, срочно, идея, настроение. Перетаскиваются на&nbsp;поле слева от&nbsp;строки.</p>
+        </div>
+        <div class="card">
+          <span class="num">РИТМ</span>
+          <h3>Часы, таймер, звук</h3>
+          <p>Помодоро-таймер, часы, синтезированные звуки печати и&nbsp;колокольчика. Звук отключается и&nbsp;запоминается.</p>
+        </div>
+        <div class="card">
+          <span class="num">ЯЗЫК</span>
+          <h3>Русский и английский</h3>
+          <p>Интерфейс, подсказки, диалоги, темы и&nbsp;ошибки синхронизации переводятся на&nbsp;лету. Выбор запоминается.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Шаблоны -->
+  <section class="slide" data-title="Шаблоны">
+    <div class="slide-inner">
+      <div class="kicker">03 · Шаблоны</div>
+      <h2>Шаблон задаёт структуру текста</h2>
+      <div class="tpl-grid">
+        <div class="tpl" data-t="book">
+          <div class="sheet"><span>Книга</span><i></i><span>Глава первая</span><i></i><span>Текст абзаца с отступом…</span></div>
+          <h3>Книга</h3>
+          <span class="tagfile">12 pt · 1″ · 2×</span>
+          <p>Поля 1 дюйм, двойной интервал, абзацный отступ 0,5″, без линеек.</p>
+        </div>
+        <div class="tpl" data-t="script">
+          <div class="sheet"><span>INT. КОМНАТА — ДЕНЬ</span><span>Действие сцены.</span><span>ИВАН</span><span>Привет!</span></div>
+          <h3>Сценарий</h3>
+          <span class="tagfile">Courier 12 · 1,5″ слева</span>
+          <p>Одинарный интервал, поля 1″, чистый лист без линеек.</p>
+        </div>
+        <div class="tpl" data-t="note">
+          <div class="sheet"><span>Заметка</span><span>• коротко</span><span>• по делу</span><span>• с полем слева</span></div>
+          <h3>Заметка</h3>
+          <span class="tagfile">компактно · линейка</span>
+          <p>Мелкий шрифт, линейка с полем, полуторный интервал, без отступа.</p>
+        </div>
+        <div class="tpl" data-t="poetry">
+          <div class="sheet"><span>Стихи</span><span>строка</span><span>ещё строка</span><span>и пауза…</span></div>
+          <h3>Стихи</h3>
+          <span class="tagfile">12 pt · 1″ · построчно</span>
+          <p>Переносы строк сохранены, одинарный интервал, без линеек.</p>
+        </div>
+        <div class="tpl" data-t="free">
+          <div class="sheet"><span>Свободный</span><i></i><span>как раньше</span><i></i><span>свой шрифт и поля</span></div>
+          <h3>Свободный</h3>
+          <span class="tagfile">исходный стиль</span>
+          <p>Тот самый первый стиль приложения: крупный Courier с дрожанием, синяя линейка.</p>
+        </div>
+      </div>
+      <p style="margin-top: 14px; font-size: 12px">Шаблон выбирается один раз при создании проекта и&nbsp;не&nbsp;меняется потом — настройки печати можно подстроить под себя.</p>
+    </div>
+  </section>
+
+  <!-- 5. Печать и лист -->
+  <section class="slide" data-title="Лист и печать">
+    <div class="slide-inner">
+      <div class="kicker">04 · Лист и печать</div>
+      <h2>Лист, который ведёт себя как бумажный</h2>
+      <div class="grid cols-3">
+        <div class="card">
+          <span class="big-stat">A4</span>
+          <h3>Портретный лист</h3>
+          <p>Пропорция 1:1,414. Ширина и&nbsp;кегль считаются от&nbsp;экрана; на&nbsp;телефоне лист занимает почти всю ширину.</p>
+        </div>
+        <div class="card">
+          <span class="big-stat">Ctrl+A</span>
+          <h3>Выделить текущий лист</h3>
+          <p>Символы подсвечиваются прямо на&nbsp;бумаге. Ввод заменяет только выделенное на&nbsp;этом листе — остальные листы не&nbsp;затрагиваются.</p>
+        </div>
+        <div class="card">
+          <span class="big-stat">PDF</span>
+          <h3>Печать проекта</h3>
+          <p>Обложка с&nbsp;печатью статуса + все листы с&nbsp;текстом и&nbsp;пометками. На&nbsp;Android 10+ — в&nbsp;«Загрузки/Manuscript».</p>
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top: 14px">
+        <div class="card">
+          <span class="num">ЛИСТЫ СЛЕВА / СВЕРХУ</span>
+          <h3>Готовые листы всегда под рукой</h3>
+          <p>Клик по&nbsp;миниатюре возвращает лист в&nbsp;машинку для правки. Крестик или корзина удаляют лист с&nbsp;подтверждением. В&nbsp;портрете панель становится горизонтальной и&nbsp;сворачивается вверх.</p>
+        </div>
+        <div class="card">
+          <span class="num">ПЕЧАТЬ СТАТУСА</span>
+          <h3>Как настоящий штамп</h3>
+          <p>Небольшая наклонная печать в&nbsp;рамке поверх обложки — и&nbsp;на&nbsp;карточке проекта, и&nbsp;в&nbsp;PDF. Сразу видно, на&nbsp;каком этапе работа.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Оформление -->
+  <section class="slide" data-title="Оформление">
+    <div class="slide-inner">
+      <div class="kicker">05 · Оформление</div>
+      <h2>Пять тем — на всё приложение</h2>
+      <div class="theme-grid">
+        <div class="theme-card">
+          <div class="theme-prev" style="background: radial-gradient(ellipse at 50% 35%, #4b2f22, #2a1912 60%, #150d0a)"><span class="tp-paper" style="background:#f8f2e4"></span><span class="tp-mach" style="background:#2d2623"></span></div>
+          <div class="theme-name">Мастерская</div>
+          <div class="theme-desc">Тёплое дерево, классическая тёмная машинка</div>
+        </div>
+        <div class="theme-card">
+          <div class="theme-prev" style="background: radial-gradient(ellipse at 50% 35%, #2a3d5e, #172338 60%, #090f1a)"><span class="tp-paper" style="background:#eff3f8"></span><span class="tp-mach" style="background:#182334"></span></div>
+          <div class="theme-name">Ночная смена</div>
+          <div class="theme-desc">Синий полумрак и тонкая машинка с подсветкой</div>
+        </div>
+        <div class="theme-card">
+          <div class="theme-prev" style="background: radial-gradient(ellipse at 50% 35%, #356b52, #1e4534 60%, #0c2119)"><span class="tp-paper" style="background:#f8f2e2"></span><span class="tp-mach" style="background:#4d3521"></span></div>
+          <div class="theme-name">Библиотека</div>
+          <div class="theme-desc">Зелёное сукно, орех и латунь</div>
+        </div>
+        <div class="theme-card">
+          <div class="theme-prev" style="background: radial-gradient(ellipse at 50% 35%, #f5f0e6, #e1d9ca 60%, #c9bfad)"><span class="tp-paper" style="background:#ffffff"></span><span class="tp-mach" style="background:#e3dccd"></span></div>
+          <div class="theme-name">Светлая студия</div>
+          <div class="theme-desc">Светлый стол и эмалевая машинка</div>
+        </div>
+        <div class="theme-card">
+          <div class="theme-prev" style="background: radial-gradient(ellipse at 50% 35%, #8a623c, #553920 60%, #25160b)"><span class="tp-paper" style="background:#f7edd7"></span><span class="tp-mach" style="background:#44331f"></span></div>
+          <div class="theme-name">Сепия</div>
+          <div class="theme-desc">Старое фото и пожелтевшая бумага</div>
+        </div>
+      </div>
+      <p style="margin-top: 12px">Тема перекрашивает экран проектов, панель листов, окна, настройки и&nbsp;подсказки — не&nbsp;только сцену.</p>
+      <div class="lighting-row">
+        <div class="light-chip"><i style="background:#2a1912"></i>Выкл</div>
+        <div class="light-chip"><i style="background:radial-gradient(ellipse at 70% 0%, #cde4ff, #5a4030 70%)"></i>Дневной свет</div>
+        <div class="light-chip"><i style="background:radial-gradient(ellipse at 28% 0%, #ffc478, #3a2418 70%)"></i>Лампа</div>
+        <div class="light-chip"><i style="background:radial-gradient(ellipse at 50% 40%, #ffbc70, #060a18 72%)"></i>Ночник</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Платформы -->
+  <section class="slide" data-title="Платформы">
+    <div class="slide-inner">
+      <div class="kicker">06 · Платформы</div>
+      <h2>Один код — три платформы</h2>
+      <div class="platforms">
+        <div class="platform">
+          <div class="ico">WWW</div>
+          <h3>Веб</h3>
+          <p>Чистые HTML, CSS и JavaScript без фреймворков. Запуск одной командой <strong>node server.js</strong>.</p>
+          <ul>
+            <li>Работает в современном браузере</li>
+            <li>Локальный сервер хранит проекты</li>
+            <li>Адаптив: планшет, телефон, ПК</li>
+          </ul>
+        </div>
+        <div class="platform">
+          <div class="ico">PC</div>
+          <h3>Windows · Electron</h3>
+          <p>Тот же веб-интерфейс в&nbsp;нативном окне с&nbsp;встроенным локальным сервером на&nbsp;127.0.0.1.</p>
+          <ul>
+            <li>Данные в профиле пользователя</li>
+            <li>Сборка: electron-packager</li>
+            <li>Готовый <strong>Manuscript.exe</strong></li>
+          </ul>
+        </div>
+        <div class="platform">
+          <div class="ico">APK</div>
+          <h3>Android 7+</h3>
+          <p>WebView + нативный мост для HTTP-синхронизации и&nbsp;сохранения PDF. Сборка без Gradle.</p>
+          <ul>
+            <li>API 24+, портрет и альбом</li>
+            <li>Панель листов сверху, сворачивается свайпом</li>
+            <li>Размер листа не мельчает при клавиатуре</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. Синхронизация -->
+  <section class="slide" data-title="Синхронизация">
+    <div class="slide-inner">
+      <div class="kicker">07 · Синхронизация</div>
+      <h2>Свой сервер, а не чужой облачный</h2>
+      <div class="sync-diagram">
+        <div class="sync-node">
+          <span class="n">УСТРОЙСТВО A</span>
+          <strong>Планшет</strong>
+          <small>локальные проекты<br>личный код XXXX-XXXX</small>
+        </div>
+        <div class="sync-arrow">⇄<small>POST /api/sync</small></div>
+        <div class="sync-node hi" style="border-color: rgba(226,178,60,.45)">
+          <span class="n">ВАШ СЕРВЕР</span>
+          <strong>server.js</strong>
+          <small>Node.js без зависимостей<br>projects.json + users/</small>
+        </div>
+        <div class="sync-arrow">⇄<small>X-Mashinka-Token</small></div>
+        <div class="sync-node">
+          <span class="n">УСТРОЙСТВО B</span>
+          <strong>ПК</strong>
+          <small>локальные проекты<br>тот же личный код</small>
+        </div>
+      </div>
+      <div class="step-list">
+        <div class="step">
+          <b>01 · ОБМЕН</b>
+          <p>Клиент отправляет проекты и&nbsp;карту удалений, сервер возвращает общее состояние.</p>
+        </div>
+        <div class="step">
+          <b>02 · СЛИЯНИЕ</b>
+          <p>Для каждого проекта побеждает версия с&nbsp;более новым <strong>updatedAt</strong>. Свои свежие правки не&nbsp;затираются.</p>
+        </div>
+        <div class="step">
+          <b>03 · УДАЛЕНИЯ</b>
+          <p>Надгробия <strong>deleted: id → время</strong> не&nbsp;дают удалённому проекту вернуться с&nbsp;другого устройства.</p>
+        </div>
+        <div class="step">
+          <b>04 · ТРИГГЕРЫ</b>
+          <p>Старт, сохранение (~0,9 с), фокус окна, выход из&nbsp;проекта и&nbsp;каждые 15 секунд.</p>
+        </div>
+      </div>
+      <p style="margin-top: 14px; font-size: 12px">В&nbsp;репозитории нет настроенного сервера и&nbsp;чужих адресов: по&nbsp;умолчанию всё хранится локально, синхронизация включается только после ввода адреса и&nbsp;кода своего сервера.</p>
+    </div>
+  </section>
+
+  <!-- 9. Мультипользовательский режим и бот -->
+  <section class="slide" data-title="Пользователи и бот">
+    <div class="slide-inner">
+      <div class="kicker">08 · Несколько пользователей</div>
+      <h2>Один сервер — у каждого свои проекты</h2>
+      <div class="bot-layout">
+        <div>
+          <div class="card hi" style="margin-bottom: 10px">
+            <span class="num">ИЗОЛЯЦИЯ</span>
+            <h3>У каждого свой код и своя папка</h3>
+            <p>Основной пользователь работает по&nbsp;старому коду. Новым выдаётся личный код <span class="code-chip">XXXX-XXXX</span> и&nbsp;отдельный файл <strong>data/users/&lt;id&gt;/projects.json</strong>. Чужие проекты не&nbsp;видны и&nbsp;не&nbsp;смешиваются.</p>
+          </div>
+          <div class="card">
+            <span class="num">TELEGRAM-БОТ ВЛАДЕЛЬЦА</span>
+            <h3>Приватная панель управления</h3>
+            <p>Бот доступен только владельцу. В&nbsp;меню <strong>/admin</strong>: статус сервера, статус синхронизации, добавить пользователя, удалить пользователя (с&nbsp;подтверждением). Коды создаются на&nbsp;сервере, админ-ключ и&nbsp;токен бота — только в&nbsp;переменных окружения.</p>
+          </div>
+        </div>
+        <div class="chat" aria-label="Пример интерфейса бота">
+          <div class="chat-head">
+            <div class="chat-ava">М</div>
+            <div><b>Манускрипт</b><small>панель владельца</small></div>
+          </div>
+          <div class="msg out">/admin</div>
+          <div class="msg in">🛠 Меню администратора<br>Выберите действие на клавиатуре ниже.
+            <div class="kb">
+              <span class="wide">📊 Статус сервера</span>
+              <span class="wide">🔄 Статус синхронизации</span>
+              <span>➕ Добавить</span>
+              <span>🗑 Удалить</span>
+            </div>
+          </div>
+          <div class="msg out">➕ Добавить пользователя</div>
+          <div class="msg in">Имя: Иван<br>Код доступа: <span class="code-chip">K7M2-P9QX</span><br>Адрес сервера: https://sync.example.com</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10. Приватность -->
+  <section class="slide" data-title="Приватность">
+    <div class="slide-inner">
+      <div class="kicker">09 · Приватность и безопасность</div>
+      <h2>Ваши тексты — только у вас</h2>
+      <div class="grid cols-2">
+        <div class="card">
+          <span class="num">ЛОКАЛЬНО ПО УМОЛЧАНИЮ</span>
+          <h3>Нет сервера — нет утечки</h3>
+          <p>Без настроенной синхронизации проекты лежат только на&nbsp;устройстве: в&nbsp;localStorage браузера/WebView или в&nbsp;локальном сервере ПК-версии.</p>
+        </div>
+        <div class="card">
+          <span class="num">БЕЗ ТЕЛЕМЕТРИИ</span>
+          <h3>Никаких сторонних сервисов</h3>
+          <p>Приложение не&nbsp;отправляет аналитику и&nbsp;не&nbsp;обращается к&nbsp;чужим API. Данные уходят только на&nbsp;сервер, который вы указали сами.</p>
+        </div>
+        <div class="card">
+          <span class="num">СЕКРЕТЫ — В ОКРУЖЕНИИ</span>
+          <h3>Токены не в коде</h3>
+          <p>Код доступа, админ-ключ и&nbsp;токен бота задаются переменными окружения на&nbsp;сервере. В&nbsp;репозитории нет ни&nbsp;адресов, ни&nbsp;ключей, ни&nbsp;пользовательских данных.</p>
+        </div>
+        <div class="card">
+          <span class="num">HTTPS</span>
+          <h3>Шифруйте канал</h3>
+          <p>Для доступа из интернета поставьте server.js за&nbsp;HTTPS-прокси (nginx/Caddy). Код передаётся в&nbsp;заголовке <strong>X-Mashinka-Token</strong>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 11. Архитектура -->
+  <section class="slide" data-title="Архитектура">
+    <div class="slide-inner">
+      <div class="kicker">10 · Как устроено</div>
+      <h2>Простота как осознанный выбор</h2>
+      <div class="arch-grid">
+        <div>
+          <div class="arch-box"><b>app.js · интерфейс</b><span>Чистый JavaScript без фреймворков: вёрстка листов, шрифты, линейка, темы, свет, звук через WebAudio, PDF-генератор и&nbsp;клиент синхронизации.</span></div>
+          <div class="arch-arrow">↓</div>
+          <div class="arch-box"><b>server.js · Node.js без зависимостей</b><span>Статика, локальное хранилище, /api/sync, /api/admin/*, мультипользовательские папки, встроенный Telegram-бот.</span></div>
+          <div class="arch-arrow">↓</div>
+          <div class="arch-box"><b>desktop/ · Electron</b><span>Главный процесс поднимает локальный сервер на&nbsp;127.0.0.1 и&nbsp;открывает его в&nbsp;окне. Данные — в&nbsp;профиле пользователя.</span></div>
+          <div class="arch-arrow">↓</div>
+          <div class="arch-box"><b>android/ · WebView + Java</b><span>Мост AndroidBridge: нативный HTTP для синхронизации и&nbsp;сохранение PDF. Сборка aapt2 → javac → d8 → zipalign → apksigner.</span></div>
+        </div>
+        <div class="facts">
+          <div class="fact"><div class="big-stat">0</div><p>npm-зависимостей у сервера</p></div>
+          <div class="fact"><div class="big-stat">3</div><p>платформы: веб, ПК, Android</p></div>
+          <div class="fact"><div class="big-stat">5</div><p>шаблонов под разные тексты</p></div>
+          <div class="fact"><div class="big-stat">8</div><p>стикеров на полях</p></div>
+          <div class="fact"><div class="big-stat">A4</div><p>лист и печать в PDF</p></div>
+          <div class="fact"><div class="big-stat">RU/EN</div><p>два языка интерфейса</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 12. Финал -->
+  <section class="slide" data-title="Финал">
+    <div class="slide-inner final">
+      <div class="kicker" style="justify-content:center">Манускрипт · Модель П</div>
+      <h1>Пишите.</h1>
+      <p class="lead">Остальное — бумага, литеры и&nbsp;немного кода.</p>
+      <a class="final-link" href="https://github.com/anteaterantibus-tech/Manuscript" target="_blank" rel="noopener">github.com/anteaterantibus-tech/Manuscript</a>
+      <p style="margin-top: 20px; font-size: 12px; color: var(--dim)">Исходники, APK и инструкции по сборке — в репозитории. Синхронизация — только со своим сервером.</p>
+    </div>
+  </section>
+</div>
+
+<div class="topbar">
+  <div class="brandmark"><span class="bm-dot"></span>МАНУСКРИПТ · ПРЕЗЕНТАЦИЯ</div>
+  <div class="top-right">
+    <span class="pagecount" id="pagecount">01 / 12</span>
+    <button class="icon-btn" id="fullscreenBtn" type="button" title="Во весь экран" aria-label="Во весь экран">⛶</button>
+  </div>
+</div>
+
+<div class="bottom-nav">
+  <div class="hint">← → · пробел — листать · свайп на телефоне</div>
+  <div class="dots" id="dots" role="tablist" aria-label="Слайды"></div>
+  <div class="arrows">
+    <button class="icon-btn" id="prevBtn" type="button" title="Назад" aria-label="Предыдущий слайд">←</button>
+    <button class="icon-btn" id="nextBtn" type="button" title="Вперёд" aria-label="Следующий слайд">→</button>
+  </div>
+</div>
+<div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+
+<script>
+(function () {
+  'use strict';
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var dotsEl = document.getElementById('dots');
+  var pagecount = document.getElementById('pagecount');
+  var progressBar = document.getElementById('progressBar');
+  var prevBtn = document.getElementById('prevBtn');
+  var nextBtn = document.getElementById('nextBtn');
+  var fullscreenBtn = document.getElementById('fullscreenBtn');
+  var current = 0;
+
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+
+  slides.forEach(function (s, i) {
+    var d = document.createElement('button');
+    d.type = 'button';
+    d.className = 'dotbtn' + (i === 0 ? ' active' : '');
+    d.title = (i + 1) + '. ' + (s.getAttribute('data-title') || '');
+    d.setAttribute('aria-label', d.title);
+    d.addEventListener('click', function () { go(i); });
+    dotsEl.appendChild(d);
+  });
+  var dots = Array.prototype.slice.call(dotsEl.children);
+
+  function go(index) {
+    index = Math.max(0, Math.min(slides.length - 1, index));
+    if (index === current) return;
+    slides[current].classList.remove('active');
+    dots[current].classList.remove('active');
+    current = index;
+    slides[current].classList.add('active');
+    dots[current].classList.add('active');
+    slides[current].scrollTop = 0;
+    updateUi();
+    try { history.replaceState(null, '', '#slide-' + (current + 1)); } catch (e) {}
+  }
+
+  function next() { go(current + 1); }
+  function prev() { go(current - 1); }
+
+  function updateUi() {
+    pagecount.textContent = pad(current + 1) + ' / ' + pad(slides.length);
+    progressBar.style.width = ((current + 1) / slides.length * 100) + '%';
+  }
+
+  prevBtn.addEventListener('click', prev);
+  nextBtn.addEventListener('click', next);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+      e.preventDefault(); next();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+      e.preventDefault(); prev();
+    } else if (e.key === 'Home') {
+      e.preventDefault(); go(0);
+    } else if (e.key === 'End') {
+      e.preventDefault(); go(slides.length - 1);
+    } else if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') {
+      toggleFullscreen();
+    }
+  });
+
+  var touchStartX = 0, touchStartY = 0, touchActive = false;
+  document.addEventListener('touchstart', function (e) {
+    if (!e.touches || e.touches.length !== 1) { touchActive = false; return; }
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    touchActive = true;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!touchActive || !e.changedTouches || !e.changedTouches.length) { touchActive = false; return; }
+    touchActive = false;
+    var dx = e.changedTouches[0].clientX - touchStartX;
+    var dy = e.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) next(); else prev();
+    }
+  }, { passive: true });
+
+  function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+    } catch (e) {}
+  }
+  fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+  var m = /^#slide-(\d+)$/.exec(location.hash || '');
+  if (m) {
+    var start = Math.max(0, Math.min(slides.length - 1, parseInt(m[1], 10) - 1));
+    if (start !== 0) {
+      slides[0].classList.remove('active');
+      dots[0].classList.remove('active');
+      current = start;
+      slides[current].classList.add('active');
+      dots[current].classList.add('active');
+    }
+  }
+  updateUi();
+})();
+</script>
+</body>
+</html>
