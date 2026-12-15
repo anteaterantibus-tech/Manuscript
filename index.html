@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
@@ -305,6 +305,11 @@
             <option value="paused">На паузе</option>
             <option value="done">Закончен</option>
           </select>
+          <div id="dlgTemplateInfo" style="display:none">
+            <div class="dlg-label dlg-label-gap">Шаблон</div>
+            <div class="dlg-template-value" id="dlgTemplateValue"></div>
+            <p class="dlg-hint">Шаблон задаётся при создании проекта и не меняется.</p>
+          </div>
           <p class="dlg-hint">Обложку можно загрузить свою или выбрать готовый фон. Она попадёт и в PDF.</p>
         </div>
       </div>
@@ -360,6 +365,17 @@
         <div class="as-label">Дизайн</div>
         <p class="rp-note">Варианты оформления сцены и бумаги. Шрифт, линейка и пометки остаются вашими.</p>
         <div class="theme-grid" id="themeGrid"></div>
+      </div>
+
+      <div class="as-row as-col">
+        <div class="as-label">Под жанр</div>
+        <div class="genre-chips" id="genreChips">
+          <button type="button" data-genre-theme="cyber">Фантастика · Киберпанк</button>
+          <button type="button" data-genre-theme="baize">Классика и роман</button>
+          <button type="button" data-genre-theme="midnight">Триллер · Ночь</button>
+          <button type="button" data-genre-theme="sepia">Стихи и ретро</button>
+          <button type="button" data-genre-theme="studio">Учёба и заметки</button>
+        </div>
       </div>
 
       <div class="as-row as-col">

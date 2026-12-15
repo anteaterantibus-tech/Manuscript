@@ -458,6 +458,13 @@
       machine: '#3a2c1c',
       paper: '#f0e2c6',
     },
+    cyber: {
+      name: 'Киберпанк',
+      desc: 'Неон, голографическая бумага и ультрасовременная машинка',
+      desk: '#0d1738',
+      machine: '#162d78',
+      paper: '#ecf8ff',
+    },
   };
   const THEME_KEY = 'typewriter.theme.v1';
   function loadTheme() {
@@ -471,7 +478,7 @@
   function applyTheme(id) {
     if (!THEMES[id]) id = 'wood';
     themeId = id;
-    ['wood', 'midnight', 'baize', 'studio', 'sepia'].forEach((t) => document.body.classList.remove('theme-' + t));
+    Object.keys(THEMES).forEach((t) => document.body.classList.remove('theme-' + t));
     document.body.classList.add('theme-' + id);
   }
 
@@ -481,6 +488,7 @@
     baize: { name: 'Library', desc: 'Green baize and a walnut typewriter with brass' },
     studio: { name: 'Light Studio', desc: 'Bright drafting desk and enamel typewriter' },
     sepia: { name: 'Sepia', desc: 'Old photo, bronze typewriter, aged paper' },
+    cyber: { name: 'Cyberpunk', desc: 'Neon, holographic paper and an ultra-modern typewriter' },
   };
 
   /* ============================================================
@@ -623,6 +631,7 @@
     'Неровность печати (дрожание литер)': 'Rough print (shaky letters)',
     'Сбросить шрифт': 'Reset font',
     'Шрифт и линейка сохраняются в каждом проекте отдельно.': 'Font and ruler settings are saved per project.',
+    'Шаблон задаётся при создании проекта и не меняется.': 'The template is chosen when creating the project and cannot be changed.',
     'Показывать линейку': 'Show ruled lines',
     'Тип': 'Type',
     'Клетка': 'Grid',
@@ -677,6 +686,12 @@
     'Удалить': 'Delete',
     'Настройки приложения': 'App settings',
     'Настройки': 'Settings',
+    'Под жанр': 'By genre',
+    'Фантастика · Киберпанк': 'Sci‑Fi · Cyberpunk',
+    'Классика и роман': 'Classics & novel',
+    'Триллер · Ночь': 'Thriller · Night',
+    'Стихи и ретро': 'Poetry & retro',
+    'Учёба и заметки': 'Study & notes',
     'Язык интерфейса': 'Language',
     'Освещение': 'Lighting',
     'Яркость света': 'Light intensity',
@@ -1252,9 +1267,16 @@ let dlgTemplate = 'free';
         if (ch !== ' ' && fontCfg.rough) {
           const rnd = hash(gi);
           const rnd2 = hash(gi * 31 + 7);
-          sp.style.setProperty('--dy', ((rnd - 0.5) * 1.5).toFixed(2) + 'px');
-          sp.style.setProperty('--inkop', (0.86 + rnd2 * 0.14).toFixed(2));
-          if (rnd > 0.84) sp.style.textShadow = '0.6px 0.5px 0.8px rgba(20, 15, 32, 0.45)';
+          const rnd3 = hash(gi * 17 + 3);
+          const rnd4 = hash(gi * 13 + 5);
+          // литеры «пляшут»: обычный разброс плюс редкие буквы заметно выскакивают из строки
+          let dy = (rnd - 0.5) * 2.0;
+          if (rnd2 > 0.88) dy += (rnd2 > 0.94 ? -1 : 1) * (1.1 + rnd3 * 0.8);
+          sp.style.setProperty('--dy', dy.toFixed(2) + 'px');
+          sp.style.setProperty('--dx', ((rnd3 - 0.5) * 1.15).toFixed(2) + 'px');
+          sp.style.setProperty('--rot', ((rnd4 - 0.5) * (rnd2 > 0.84 ? 3.4 : 1.25)).toFixed(2) + 'deg');
+          sp.style.setProperty('--inkop', (0.84 + rnd2 * 0.16).toFixed(2));
+          if (rnd > 0.84) sp.style.textShadow = '0.7px 0.6px 0.9px rgba(20, 15, 32, 0.45)';
         }
         if (selTo > selFrom && gi >= selFrom && gi < selTo) sp.classList.add('sel');
         if (ff >= 0 && gi >= ff && gi < ft) {
@@ -2410,7 +2432,74 @@ let dlgTemplate = 'free';
     if (document.activeElement === ta) render({ noAnim: true, silent: true });
   });
 
-  // Тап/клик по сцене: фокус ввода и постановка каретки по клику на лист
+  // Индекс символа под точкой на листе (для клика, выделения мышкой/пальцем)
+  function charIndexFromPoint(clientX, clientY) {
+    if (!layout || !geo) return -1;
+    const rect = sheet.getBoundingClientRect();
+    const y = clientY - rect.top - geo.padTop;
+    const x = clientX - rect.left - geo.padL;
+    let r = Math.floor(y / geo.lh);
+    r = Math.max(0, Math.min(geo.rows - 1, r));
+    const li = Math.min(layout.lines.length - 1, curPage * geo.rows + r);
+    const L = layout.lines[li];
+    if (!L) return -1;
+    const indent = L.indent || 0;
+    const c = Math.max(0, Math.min(L.text.length, Math.round(x / geo.cw) - indent));
+    return Math.min(ta.value.length, L.start + c);
+  }
+
+  function wordRangeAt(idx) {
+    const text = ta.value;
+    const isWord = (ch) => /[A-Za-zА-Яа-яЁё0-9_'-]/.test(ch || '');
+    let i = Math.max(0, Math.min(text.length, idx));
+    if (i > 0 && !isWord(text[i]) && isWord(text[i - 1])) i--;
+    if (!isWord(text[i])) return { start: idx, end: idx };
+    let a = i;
+    let b = i;
+    while (a > 0 && isWord(text[a - 1])) a--;
+    while (b < text.length && isWord(text[b])) b++;
+    return { start: a, end: b };
+  }
+
+  let textSelDrag = null;
+
+  function applyTextSelection(a, b) {
+    const start = Math.min(a, b);
+    const end = Math.max(a, b);
+    try { ta.setSelectionRange(start, end, a > b ? 'backward' : 'forward'); }
+    catch (e) { ta.setSelectionRange(start, end); }
+    render({ noAnim: true, silent: true });
+  }
+
+  function stopTextSelection() {
+    if (!textSelDrag) return;
+    const d = textSelDrag;
+    textSelDrag = null;
+    window.removeEventListener('pointermove', onTextSelectionMove);
+    window.removeEventListener('pointerup', stopTextSelection);
+    window.removeEventListener('pointercancel', stopTextSelection);
+    return d;
+  }
+
+  function onTextSelectionMove(e) {
+    const d = textSelDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    e.preventDefault();
+    const idx = charIndexFromPoint(e.clientX, e.clientY);
+    if (idx < 0 || idx === d.last) return;
+    d.last = idx;
+    applyTextSelection(d.anchor, idx);
+  }
+
+  function startTextSelection(e, idx) {
+    stopTextSelection();
+    textSelDrag = { pointerId: e.pointerId, anchor: idx, last: idx };
+    window.addEventListener('pointermove', onTextSelectionMove, { passive: false });
+    window.addEventListener('pointerup', stopTextSelection);
+    window.addEventListener('pointercancel', stopTextSelection);
+  }
+
+  // Тап/клик по сцене: фокус ввода, каретка по клику и выделение перетаскиванием
   stage.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.rules-panel, .timer-panel, .time-widget')) return;
     if (e.target.closest('.stage-tools')) {
@@ -2425,20 +2514,25 @@ let dlgTemplate = 'free';
     ta.focus({ preventScroll: true });
 
     if (e.target.closest('#sheet') && layout && geo) {
-      const rect = sheet.getBoundingClientRect();
-      const y = e.clientY - rect.top - geo.padTop;
-      const x = e.clientX - rect.left - geo.padL;
-      let r = Math.floor(y / geo.lh);
-      r = Math.max(0, Math.min(geo.rows - 1, r));
-      const li = Math.min(layout.lines.length - 1, curPage * geo.rows + r);
-      const L = layout.lines[li];
-      if (L) {
-        const c = Math.max(0, Math.round(x / geo.cw) - (L.indent || 0));
-        const raw = Math.min(ta.value.length, L.start + Math.min(L.text.length, c));
+      const raw = charIndexFromPoint(e.clientX, e.clientY);
+      if (raw >= 0) {
         ta.setSelectionRange(raw, raw);
+        if (e.button == null || e.button === 0) startTextSelection(e, raw);
       }
     }
     render({ noAnim: true, silent: true });
+  });
+
+  // Двойной клик — выделить слово на листе
+  stage.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('#sheet') || !layout || !geo) return;
+    const raw = charIndexFromPoint(e.clientX, e.clientY);
+    if (raw < 0) return;
+    e.preventDefault();
+    stopTextSelection();
+    ta.focus({ preventScroll: true });
+    const range = wordRangeAt(raw);
+    if (range.end > range.start) applyTextSelection(range.start, range.end);
   });
 
   /* ============================================================
@@ -2461,6 +2555,8 @@ let dlgTemplate = 'free';
   const dlgTemplateEl = $('dlgTemplate');
   const dlgTemplateRow = $('dlgTemplateRow');
   const dlgTemplateHint = $('dlgTemplateHint');
+  const dlgTemplateInfo = $('dlgTemplateInfo');
+  const dlgTemplateValue = $('dlgTemplateValue');
   const projectNameEl = $('projectName');
   const coverFileEl = $('coverFile');
   const coverRemoveEl = $('coverRemove');
@@ -2560,8 +2656,8 @@ let dlgTemplate = 'free';
     return s.replace(/\/+$/, '');
   }
 
-  // Сервер синхронизации по умолчанию не задан: приложение работает локально,
-  // пока пользователь сам не укажет адрес и код своего сервера в настройках.
+  // Облачный сервер по умолчанию: синхронизация включается автоматически при запуске.
+  // Если пользователь сохранил свои настройки (или нажал «Отключить»), используется сохранённое.
   const DEFAULT_SYNC = {
     url: '',
     token: '',
@@ -3059,6 +3155,7 @@ let dlgTemplate = 'free';
     dlgTemplate = 'free';
     if (dlgTemplateEl) dlgTemplateEl.value = 'free';
     if (dlgTemplateRow) dlgTemplateRow.style.display = '';
+    if (dlgTemplateInfo) dlgTemplateInfo.style.display = 'none';
     dlgCover = { type: 'preset', preset: PROJECT_TEMPLATES[dlgTemplate].cover, image: '' };
     dlgStatus = 'new';
     if (dlgStatusEl) dlgStatusEl.value = 'new';
@@ -3080,6 +3177,8 @@ let dlgTemplate = 'free';
     if (dlgStatusEl) dlgStatusEl.value = dlgStatus;
     dlgTemplate = templateId(p.template);
     if (dlgTemplateRow) dlgTemplateRow.style.display = 'none'; // шаблон задаётся только при создании
+    if (dlgTemplateInfo) dlgTemplateInfo.style.display = '';
+    if (dlgTemplateValue) dlgTemplateValue.textContent = templateLabel(dlgTemplate) + ' — ' + templateDesc(dlgTemplate);
     projectNameEl.value = p.name || '';
     dlgTitle.textContent = t('editProject');
     dlgSaveEl.textContent = t('saveBtn');
@@ -3374,13 +3473,19 @@ let dlgTemplate = 'free';
 
       const prev = document.createElement('div');
       prev.className = 'theme-prev';
-      prev.style.background = 'linear-gradient(145deg, ' + t.desk + ' 0%, ' + t.desk + ' 45%, #000 150%)';
       const miniPaper = document.createElement('span');
       miniPaper.className = 'tp-paper';
-      miniPaper.style.background = t.paper;
       const miniMach = document.createElement('span');
       miniMach.className = 'tp-mach';
-      miniMach.style.background = t.machine;
+      if (id === 'cyber') {
+        prev.style.background = 'radial-gradient(ellipse at 55% 30%, #1a3a7a 0%, #0a1230 55%, #03050f 100%)';
+        miniPaper.style.background = 'linear-gradient(180deg, #f7fdff, #dcefff)';
+        miniMach.style.background = 'linear-gradient(90deg, #4ff0ff, #ff4bd8 55%, #7b3cff)';
+      } else {
+        prev.style.background = 'linear-gradient(145deg, ' + t.desk + ' 0%, ' + t.desk + ' 45%, #000 150%)';
+        miniPaper.style.background = t.paper;
+        miniMach.style.background = t.machine;
+      }
       prev.append(miniPaper, miniMach);
 
       const nm = document.createElement('div');
@@ -3391,15 +3496,17 @@ let dlgTemplate = 'free';
       ds.textContent = (lang === 'en' && THEME_EN[id]) ? THEME_EN[id].desc : t.desc;
 
       b.append(prev, nm, ds);
-      b.addEventListener('click', () => {
-        if (themeId === id) return;
-        applyTheme(id);
-        try { localStorage.setItem(THEME_KEY, id); } catch (e) {}
-        renderThemeGrid();
-        refreshThumbsOnly();
-      });
+      b.addEventListener('click', () => selectTheme(id));
       themeGrid.appendChild(b);
     }
+  }
+
+  function selectTheme(id) {
+    if (!THEMES[id] || themeId === id) return;
+    applyTheme(id);
+    try { localStorage.setItem(THEME_KEY, id); } catch (e) {}
+    renderThemeGrid();
+    refreshThumbsOnly();
   }
 
   function syncFontControls() {
@@ -3605,6 +3712,7 @@ let dlgTemplate = 'free';
     if (projectDialog.classList.contains('open')) {
       dlgTitle.textContent = editingId ? t('editProject') : t('newProject');
       dlgSaveEl.textContent = editingId ? t('saveBtn') : t('createBtn');
+      if (editingId && dlgTemplateValue) dlgTemplateValue.textContent = templateLabel(dlgTemplate) + ' — ' + templateDesc(dlgTemplate);
     }
     refreshDlgPreview();
     if (syncDialog.classList.contains('open')) {
@@ -3646,6 +3754,11 @@ let dlgTemplate = 'free';
     const b = e.target.closest('button[data-lang]');
     if (!b || b.dataset.lang === lang) return;
     setLanguage(b.dataset.lang);
+  });
+  const genreChipsEl = $('genreChips');
+  if (genreChipsEl) genreChipsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-genre-theme]');
+    if (b) selectTheme(b.dataset.genreTheme);
   });
   if (lightIntensityEl) {
     lightIntensityEl.addEventListener('input', () => {

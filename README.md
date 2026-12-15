@@ -18,7 +18,7 @@
 - **Печать и вёрстка** — A4-лист «выезжает» из машинки, готовые листы уходят в левую панель; клик по миниатюре возвращает лист в машинку, корзина/крестик удаляет лист, Ctrl+A выделяет текст текущего листа. Шрифт и линейка настраиваются индивидуально для каждого проекта.
 - **Экспорт PDF** — весь документ (обложка + все листы), на Android сохраняется в `Загрузки/Manuscript`, на ПК скачивается браузером/Electron.
 - **Пометки на полях** — 8 стикеров: `!`, `?`, `★`, `✓`, `♥`, `⚑`, `⚡`, `☺`.
-- **Оформление** — 5 тем (Мастерская, Ночная смена, Библиотека, Светлая студия, Сепия), влияющих на всё приложение; симуляция освещения (день, лампа, ночник, яркость).
+- **Оформление** — 6 тем (Мастерская, Ночная смена, Библиотека, Светлая студия, Сепия, Киберпанк — неон и ультрасовременная машинка), влияющих на всё приложение; подсказки «Под жанр» (фантастика, классика, триллер, стихи, учёба); симуляция освещения (день, лампа, ночник, яркость).
 - **Интерфейс** — русский/английский, часы, таймер, звук печати и колокольчика.
 - **Клавиатура** — физическая и экранная; `Ctrl+Enter` — вытащить лист.
 
@@ -140,7 +140,7 @@ Web presentation: `presentation/index.html` — open it in a browser and navigat
 - **Writing and layout** — a sheet rises from the typewriter; finished sheets move to the left panel. Click a thumbnail to bring a sheet back for editing, delete it via trash/cross, `Ctrl+A` selects the text of the current sheet. Font and ruler settings are stored per project.
 - **PDF export** — the whole document (cover + all sheets); on Android it is saved to `Downloads/Manuscript`, on PC it is downloaded by the browser/Electron.
 - **Margin pins** — 8 sticker types: `!`, `?`, `★`, `✓`, `♥`, `⚑`, `⚡`, `☺`.
-- **Appearance** — 5 themes (Workshop, Night Shift, Library, Light Studio, Sepia) applied to the whole app, plus lighting simulation (daylight, desk lamp, night light, intensity slider).
+- **Appearance** — 6 themes (Workshop, Night Shift, Library, Light Studio, Sepia, Cyberpunk — neon and an ultra-modern typewriter) applied to the whole app; “By genre” hints (sci-fi, classics, thriller, poetry, study); plus lighting simulation (daylight, desk lamp, night light, intensity slider).
 - **Interface** — Russian/English, clock, timer, typing and bell sounds.
 - **Keyboard** — physical and on-screen; `Ctrl+Enter` pulls the sheet.
 
