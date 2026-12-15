@@ -1,10 +1,22 @@
 /*
- * Сервер «Машинки»: локальное хранилище + облачная синхронизация (VPS / LAN).
+ * Сервер «Манускрипта»: локальное хранилище + облачная синхронизация (VPS / LAN).
  *
  * Запуск:
  *   node server.js                       — сервер на 0.0.0.0:4123, данные в ./data
  *   MASHINKA_HOST=127.0.0.1 ...          — только локально (для ПК-приложения)
  *   PORT=8080 MASHINKA_TOKEN=XXXX-XXXX MASHINKA_DATA_DIR=/data node server.js
+ *
+ * Несколько пользователей:
+ *   MASHINKA_ADMIN_TOKEN=<секрет администратора> — включает /api/admin/users
+ *   MASHINKA_TOKEN=<код основного пользователя>  — по-прежнему работает (его данные в data/projects.json)
+ *   новые пользователи создаются через админ-API или Telegram-бота, у каждого свой код
+ *   и своя папка data/users/<id>/projects.json
+ *
+ * Telegram-бот (необязательно):
+ *   TELEGRAM_BOT_TOKEN=<токен от @BotFather>
+ *   MASHINKA_SYNC_URL=https://sync.example.com — адрес, который бот показывает пользователям
+ *   TELEGRAM_ALLOWED_IDS=123456789,987654321 — кому можно выдавать коды (пусто — всем)
+ *
  * Открыть в браузере: http://127.0.0.1:4123/
  */
 const http = require('http');
@@ -17,6 +29,9 @@ const ROOT = __dirname;
 const DATA_DIR = process.env.MASHINKA_DATA_DIR ? path.resolve(process.env.MASHINKA_DATA_DIR) : path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'projects.json');
 const TOKEN_FILE = path.join(DATA_DIR, 'sync-token.txt');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const USERS_DIR = path.join(DATA_DIR, 'users');
+const ADMIN_TOKEN = String(process.env.MASHINKA_ADMIN_TOKEN || '').trim();
 const PORT = Number(process.env.PORT || process.env.MASHINKA_PORT) || 4123;
 const HOST = process.env.MASHINKA_HOST || '0.0.0.0';
 const MAX_BODY = 40 * 1024 * 1024;
@@ -38,7 +53,7 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Mashinka-Token',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Mashinka-Token, X-Mashinka-Admin',
     'Access-Control-Max-Age': '86400',
   };
 }
@@ -59,6 +74,13 @@ function ensureDataDir() {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
 }
 
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a || ''), 'utf8');
+  const y = Buffer.from(String(b || ''), 'utf8');
+  if (x.length !== y.length) return false;
+  try { return crypto.timingSafeEqual(x, y); } catch (e) { return false; }
+}
+
 function getToken() {
   if (process.env.MASHINKA_TOKEN && process.env.MASHINKA_TOKEN.trim()) return process.env.MASHINKA_TOKEN.trim();
   try {
@@ -75,6 +97,92 @@ function getToken() {
   return token;
 }
 
+function existingLegacyToken() {
+  if (process.env.MASHINKA_TOKEN && process.env.MASHINKA_TOKEN.trim()) return process.env.MASHINKA_TOKEN.trim();
+  try {
+    const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+    if (t) return t;
+  } catch (e) {}
+  return '';
+}
+
+/* ============================================================
+   ПОЛЬЗОВАТЕЛИ (мультипользовательский режим)
+   ============================================================ */
+
+function readUsers() {
+  try {
+    const txt = fs.readFileSync(USERS_FILE, 'utf8');
+    if (!txt.trim()) return [];
+    const parsed = JSON.parse(txt);
+    if (Array.isArray(parsed)) return parsed.filter((u) => u && typeof u.id === 'string' && typeof u.token === 'string');
+    if (parsed && Array.isArray(parsed.users)) {
+      return parsed.users.filter((u) => u && typeof u.id === 'string' && typeof u.token === 'string');
+    }
+  } catch (e) {}
+  return [];
+}
+
+function writeUsers(users) {
+  ensureDataDir();
+  const tmp = USERS_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, users: users || [] }), 'utf8');
+  fs.renameSync(tmp, USERS_FILE);
+}
+
+function userDataFile(id) {
+  return path.join(USERS_DIR, id, 'projects.json');
+}
+
+function generateUniqueCode(users) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const taken = new Set(users.map((u) => u.token));
+  const legacy = existingLegacyToken();
+  if (legacy) taken.add(legacy);
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let raw = '';
+    const bytes = crypto.randomBytes(8);
+    for (let i = 0; i < 8; i++) raw += alphabet[bytes[i] % alphabet.length];
+    const code = raw.slice(0, 4) + '-' + raw.slice(4);
+    if (!taken.has(code)) return code;
+  }
+  throw new Error('cannot generate unique code');
+}
+
+function createUser(info) {
+  const data = info && typeof info === 'object' ? info : {};
+  const tg = data.telegramId !== undefined && data.telegramId !== null ? String(data.telegramId).trim() : '';
+  const users = readUsers();
+  // один Telegram-аккаунт получает один постоянный код
+  if (tg) {
+    const existing = users.find((u) => u.telegramId === tg);
+    if (existing) return { user: existing, created: false };
+  }
+  let id;
+  do {
+    id = 'u' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+  } while (users.some((u) => u.id === id));
+  const user = {
+    id,
+    token: generateUniqueCode(users),
+    name: String(data.name || '').trim().slice(0, 100),
+    createdAt: Date.now(),
+  };
+  if (tg) user.telegramId = tg;
+  users.push(user);
+  writeUsers(users);
+  try { fs.mkdirSync(path.dirname(userDataFile(id)), { recursive: true }); } catch (e) {}
+  return { user, created: true };
+}
+
+function publicUser(u) {
+  return { id: u.id, token: u.token, name: u.name || '', createdAt: u.createdAt || 0 };
+}
+
+/* ============================================================
+   СОСТОЯНИЕ ПРОЕКТОВ (у каждого пользователя свой файл)
+   ============================================================ */
+
 function sanitizeDeleted(raw) {
   const out = {};
   if (raw && typeof raw === 'object') {
@@ -86,9 +194,10 @@ function sanitizeDeleted(raw) {
   return out;
 }
 
-function readState() {
+function readState(file) {
+  const dataFile = file || DATA_FILE;
   try {
-    const txt = fs.readFileSync(DATA_FILE, 'utf8');
+    const txt = fs.readFileSync(dataFile, 'utf8');
     if (!txt.trim()) return { projects: [], deleted: {} };
     const parsed = JSON.parse(txt);
     if (Array.isArray(parsed)) return { projects: parsed, deleted: {} };
@@ -102,11 +211,12 @@ function readState() {
   return { projects: [], deleted: {} };
 }
 
-function writeState(state) {
-  ensureDataDir();
-  const tmp = DATA_FILE + '.tmp';
+function writeState(state, file) {
+  const dataFile = file || DATA_FILE;
+  try { fs.mkdirSync(path.dirname(dataFile), { recursive: true }); } catch (e) {}
+  const tmp = dataFile + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify({ version: 2, projects: state.projects || [], deleted: state.deleted || {} }), 'utf8');
-  fs.renameSync(tmp, DATA_FILE);
+  fs.renameSync(tmp, dataFile);
 }
 
 function mergeStates(a, b) {
@@ -147,13 +257,32 @@ function isLoopback(req) {
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
 
-function authorized(req, u) {
-  if (isLoopback(req)) return true;
-  const token = getToken();
+function requestToken(req, u) {
   const h = req.headers['x-mashinka-token'];
-  if (h && String(h) === token) return true;
+  if (h && String(h).trim()) return String(h).trim();
   const t = u.searchParams.get('token');
-  return !!(t && t === token);
+  return t && String(t).trim() ? String(t).trim() : '';
+}
+
+// Возвращает файл данных пользователя по коду доступа (или null, если код неверный).
+function resolveSyncTarget(req, u) {
+  const token = requestToken(req, u);
+  if (token) {
+    const legacy = existingLegacyToken();
+    if (legacy && safeEqual(token, legacy)) return { kind: 'legacy', file: DATA_FILE };
+    const user = readUsers().find((x) => safeEqual(x.token, token));
+    if (user) return { kind: 'user', user, file: userDataFile(user.id) };
+    return null;
+  }
+  // локальный запуск ПК-приложения без кода — основной пользователь (как раньше)
+  if (isLoopback(req)) return { kind: 'legacy', file: DATA_FILE };
+  return null;
+}
+
+function isAdmin(req) {
+  if (!ADMIN_TOKEN) return false;
+  const h = req.headers['x-mashinka-admin'];
+  return !!(h && safeEqual(h, ADMIN_TOKEN));
 }
 
 function lanIps() {
@@ -211,14 +340,45 @@ const server = http.createServer((req, res) => {
 
   if (u.pathname === '/api/sync-info') {
     if (!isLoopback(req)) { sendJson(res, 403, { ok: false, error: 'loopback only' }); return; }
-    sendJson(res, 200, { ok: true, port: PORT, ips: lanIps(), token: getToken() });
+    sendJson(res, 200, { ok: true, port: PORT, ips: lanIps(), token: existingLegacyToken() || getToken() });
+    return;
+  }
+
+  /* ---------- админ-API для выдачи кодов новым пользователям ---------- */
+
+  if (u.pathname === '/api/admin/users') {
+    if (!isAdmin(req)) { sendJson(res, 401, { ok: false, error: 'admin unauthorized' }); return; }
+    if (req.method === 'GET') {
+      const users = readUsers().map((x) => ({
+        id: x.id,
+        name: x.name || '',
+        telegramId: x.telegramId || null,
+        createdAt: x.createdAt || 0,
+      }));
+      sendJson(res, 200, { ok: true, users });
+      return;
+    }
+    if (req.method === 'POST') {
+      readBody(req, res, (body) => {
+        try {
+          if (!body || typeof body !== 'object') { sendJson(res, 400, { ok: false, error: 'bad request' }); return; }
+          const result = createUser({ name: body.name, telegramId: body.telegramId });
+          sendJson(res, 200, { ok: true, created: result.created, user: publicUser(result.user) });
+        } catch (e) {
+          sendJson(res, 500, { ok: false, error: String(e.message || e) });
+        }
+      });
+      return;
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' });
     return;
   }
 
   if (u.pathname === '/api/sync') {
-    if (!authorized(req, u)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return; }
+    const target = resolveSyncTarget(req, u);
+    if (!target) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return; }
     if (req.method === 'GET') {
-      sendJson(res, 200, readState());
+      sendJson(res, 200, readState(target.file));
       return;
     }
     if (req.method === 'POST') {
@@ -229,12 +389,12 @@ const server = http.createServer((req, res) => {
             projects: Array.isArray(incoming.projects) ? incoming.projects : [],
             deleted: sanitizeDeleted(incoming.deleted),
           };
-          const current = readState();
+          const current = readState(target.file);
           const merged = mergeStates(current, incomingState);
           // не перезаписываем файл, если ничего не изменилось
           const before = JSON.stringify(current);
           const after = JSON.stringify(merged);
-          if (before !== after) writeState(merged);
+          if (before !== after) writeState(merged, target.file);
           sendJson(res, 200, merged);
         } catch (e) {
           sendJson(res, 500, { ok: false, error: String(e.message || e) });
@@ -247,17 +407,18 @@ const server = http.createServer((req, res) => {
   }
 
   if (u.pathname === '/api/projects') {
+    const target = resolveSyncTarget(req, u);
+    if (!target) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return; }
     if (req.method === 'GET') {
-      sendJson(res, 200, readState().projects);
+      sendJson(res, 200, readState(target.file).projects);
       return;
     }
     if (req.method === 'PUT' || req.method === 'POST') {
-      if (!authorized(req, u)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return; }
       readBody(req, res, (arr) => {
         if (!Array.isArray(arr)) { sendJson(res, 400, { ok: false, error: 'projects must be an array' }); return; }
-        const state = readState();
+        const state = readState(target.file);
         state.projects = arr;
-        writeState(state);
+        writeState(state, target.file);
         sendJson(res, 200, { ok: true, count: arr.length });
       });
       return;
@@ -270,7 +431,8 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     let rel = decodeURIComponent(u.pathname);
     if (rel === '/' || rel === '') rel = '/index.html';
-    if (rel === '/data/projects.json' || rel.startsWith('/data/')) {
+    if (rel === '/data' || rel.startsWith('/data/') || rel === '/bot' || rel.startsWith('/bot/') ||
+        rel.startsWith('/.git') || rel === '/server.js') {
       send(res, 403, 'Forbidden');
       return;
     }
@@ -300,11 +462,30 @@ server.on('error', (e) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log('Машинка: http://127.0.0.1:' + PORT + '/  (bind ' + HOST + ':' + PORT + ')');
-  console.log('Данные: ' + DATA_FILE);
+  console.log('Манускрипт: http://127.0.0.1:' + PORT + '/  (bind ' + HOST + ':' + PORT + ')');
+  console.log('Данные: ' + DATA_DIR);
   const ips = lanIps();
   if (ips.length) console.log('Адрес в сети для планшета: ' + ips.map((ip) => ip + ':' + PORT).join(', '));
   if (!process.env.MASHINKA_TOKEN) console.log('Код синхронизации: ' + getToken());
+  if (ADMIN_TOKEN) console.log('Мультипользовательский режим: новые пользователи в ' + USERS_DIR);
+  if (process.env.TELEGRAM_BOT_TOKEN) {
+    if (!ADMIN_TOKEN) {
+      console.warn('Telegram-бот не запущен: задайте MASHINKA_ADMIN_TOKEN');
+    } else if (require.main === module) {
+      try {
+        require('./bot/telegram-bot.js').startTelegramBot({
+          token: process.env.TELEGRAM_BOT_TOKEN,
+          adminUrl: 'http://127.0.0.1:' + PORT,
+          adminToken: ADMIN_TOKEN,
+          syncUrl: process.env.MASHINKA_SYNC_URL || '',
+          allowedIds: process.env.TELEGRAM_ALLOWED_IDS || '',
+        });
+        console.log('Telegram-бот запущен');
+      } catch (e) {
+        console.error('Telegram-бот не запущен:', e.message || e);
+      }
+    }
+  }
 });
 
-module.exports = { server, mergeStates, readState, writeState };
+module.exports = { server, mergeStates, readState, writeState, createUser, readUsers };

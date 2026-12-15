@@ -90,6 +90,49 @@ powershell -ExecutionPolicy Bypass -File android\build.ps1
 6. **Локальное хранилище.** Веб-версия и ПК дополнительно сохраняют состояние на локальный сервер (`/api/sync`), поэтому правки не теряются между сессиями; Android хранит проекты в `localStorage` WebView и синхронизирует их с вашим сервером.
 7. **Приватность.** Приложение не отправляет данные на сторонние сервисы и не содержит телеметрии; наружу что-то уходит только на указанный вами сервер синхронизации.
 
+### Несколько пользователей на одном сервере
+
+Сервер поддерживает несколько независимых пользователей: у каждого свой код доступа и своя папка с проектами, чужие данные не видны и не смешиваются. Прежний одиночный режим (`MASHINKA_TOKEN` + `data/projects.json`) продолжает работать — это «основной» пользователь.
+
+Включение мультипользовательского режима:
+
+```bash
+MASHINKA_ADMIN_TOKEN=<секрет администратора> \
+MASHINKA_TOKEN=<код основного пользователя> \
+MASHINKA_DATA_DIR=/data \
+node server.js
+```
+
+- `MASHINKA_ADMIN_TOKEN` включает админ-API `POST /api/admin/users` (заголовок `X-Mashinka-Admin: <секрет>`), который создаёт нового пользователя и возвращает его личный код вида `XXXX-XXXX`.
+- Пользователи хранятся в `data/users.json`, проекты каждого — в `data/users/<id>/projects.json`.
+- `GET /api/admin/users` (с тем же админ-заголовком) показывает список пользователей без кодов.
+- При синхронизации клиент, как и раньше, передаёт свой код в `X-Mashinka-Token`; сервер по коду определяет, с каким файлом работать. Без кода с внешнего адреса доступа нет; локальный запрос с самого сервера (`127.0.0.1`) по-прежнему работает с данными основного пользователя.
+- Коды генерируются криптографически стойким генератором; один Telegram-аккаунт при выдаче через бота получает один постоянный код.
+
+### Telegram-бот для выдачи кодов
+
+Бот позволяет новому человеку получить личный адрес и код самому — команда `/new`. Токен бота и админ-ключ не хранятся в репозитории, а задаются только переменными окружения.
+
+1. Создайте бота у [@BotFather](https://t.me/BotFather) и возьмите его токен.
+2. Запустите `server.js` с переменными:
+
+```bash
+MASHINKA_ADMIN_TOKEN=<секрет администратора> \
+MASHINKA_SYNC_URL=https://sync.example.com \
+TELEGRAM_BOT_TOKEN=<токен бота> \
+MASHINKA_DATA_DIR=/data \
+node server.js
+```
+
+`server.js` сам запустит бота (`bot/telegram-bot.js`) в этом же процессе. `MASHINKA_SYNC_URL` — публичный HTTPS-адрес вашего сервера, который бот покажет пользователю. Если нужно ограничить круг людей, добавьте `TELEGRAM_ALLOWED_IDS=123456789,987654321` (свой ID можно узнать командой `/id` в боте); без этой переменной код может получить любой, кто напишет боту.
+
+Команды бота:
+- `/new` (или `/code`) — выдать (или повторно показать) личный код и адрес сервера;
+- `/id` — показать Telegram ID (для списка `TELEGRAM_ALLOWED_IDS`);
+- `/start` — краткая справка.
+
+Бота можно запустить и отдельным процессом: `TELEGRAM_BOT_TOKEN=... MASHINKA_SERVER_URL=http://127.0.0.1:4123 MASHINKA_ADMIN_TOKEN=... MASHINKA_SYNC_URL=https://sync.example.com node bot/telegram-bot.js`.
+
 ## Приватность данных
 
 - В исходниках и сборке нет предустановленного сервера, токенов и пользовательских данных.
@@ -175,6 +218,49 @@ The build uses `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` witho
 5. **Triggers.** Sync runs at app startup, after edits are saved (~0.9 s debounce), when the window regains focus, when leaving a project (`navigator.sendBeacon`), and every 15 seconds while the app is open. On Android requests go through the native `AndroidBridge.startSync/pollSync` bridge (`HttpURLConnection`) because `fetch` from `file://` is restricted in WebView.
 6. **Local persistence.** Web and desktop also persist state to the local server (`/api/sync`); Android stores projects in WebView `localStorage` and syncs them with your server.
 7. **Privacy.** The app sends nothing to third-party services and includes no telemetry; data leaves the device only to the sync server you configure.
+
+### Multiple users on one server
+
+One server can host several independent users: each has a personal access code and a separate projects folder, and nobody sees or merges other users' projects. The original single-user mode (`MASHINKA_TOKEN` + `data/projects.json`) keeps working as the "main" user.
+
+Enable multi-user mode:
+
+```bash
+MASHINKA_ADMIN_TOKEN=<admin secret> \
+MASHINKA_TOKEN=<main user's code> \
+MASHINKA_DATA_DIR=/data \
+node server.js
+```
+
+- `MASHINKA_ADMIN_TOKEN` enables the admin API `POST /api/admin/users` (header `X-Mashinka-Admin: <secret>`), which creates a new user and returns a personal code like `XXXX-XXXX`.
+- Users are stored in `data/users.json`; each user's projects live in `data/users/<id>/projects.json`.
+- `GET /api/admin/users` (same admin header) lists users without their codes.
+- Clients keep sending their code in `X-Mashinka-Token`; the server picks the matching data file. No code from a remote address means no access; loopback requests (`127.0.0.1`) still map to the main user as before.
+- Codes are generated with a cryptographically strong random generator; when issued through the Telegram bot, one Telegram account gets one permanent code.
+
+### Telegram bot for issuing codes
+
+The bot gives a new person their own address and code via `/new`. The bot token and admin secret are never stored in the repo — they are environment variables only.
+
+1. Create a bot via [@BotFather](https://t.me/BotFather) and copy its token.
+2. Start `server.js` with:
+
+```bash
+MASHINKA_ADMIN_TOKEN=<admin secret> \
+MASHINKA_SYNC_URL=https://sync.example.com \
+TELEGRAM_BOT_TOKEN=<bot token> \
+MASHINKA_DATA_DIR=/data \
+node server.js
+```
+
+`server.js` starts the bot (`bot/telegram-bot.js`) in the same process. `MASHINKA_SYNC_URL` is your public HTTPS server address shown to users. To restrict who may request a code, set `TELEGRAM_ALLOWED_IDS=123456789,987654321` (users can get their ID with `/id` in the bot); without it anyone who messages the bot can get a code.
+
+Bot commands:
+- `/new` (or `/code`) — issue (or show again) the personal code and server address;
+- `/id` — show the Telegram ID (for `TELEGRAM_ALLOWED_IDS`);
+- `/start` — short help.
+
+The bot can also run as a separate process: `TELEGRAM_BOT_TOKEN=... MASHINKA_SERVER_URL=http://127.0.0.1:4123 MASHINKA_ADMIN_TOKEN=... MASHINKA_SYNC_URL=https://sync.example.com node bot/telegram-bot.js`.
 
 ### Data privacy
 
