@@ -27,7 +27,7 @@
   - **Сценарий** — Courier 12 pt, слева 1,5″, остальные поля 1″, одинарный интервал, без линеек.
   - **Заметка** — компактный шрифт, линейка с полем слева, полуторный интервал.
   - **Стихи** — 12 pt, поля 1 дюйм, построчно, одинарный интервал, без линеек.
-- **Печать и вёрстка** — A4-лист «выезжает» из машинки, листы не подтягиваются автоматически: «Вытащить лист» убирает текущий лист в левую панель, «Вставить лист» слева создаёт новый пустой лист; клик по миниатюре открывает старый лист в машинку, корзина/крестик удаляет лист, Ctrl+A выделяет текст текущего листа. Шрифт и линейка настраиваются индивидуально для каждого проекта.
+- **Печать и вёрстка** — A4-лист «выезжает» из машинки; текст не переносится сам на следующий лист, редактирование идёт только в рамках выбранного листа. «Вытащить лист» убирает текущий лист в левую панель и вставляет новый чистый лист; клик по миниатюре открывает старый лист в машинку, корзина/крестик удаляет лист, Ctrl+A выделяет текст текущего листа. Шрифт и линейка настраиваются индивидуально для каждого проекта.
 - **Экспорт PDF** — весь документ (обложка + все листы), на Android сохраняется в `Загрузки/Manuscript`, на ПК скачивается браузером/Electron.
 - **Пометки на полях** — 8 стикеров: `!`, `?`, `★`, `✓`, `♥`, `⚑`, `⚡`, `☺`.
 - **Оформление** — 6 тем (Мастерская, Ночная смена, Библиотека, Светлая студия, Сепия, Киберпанк — неон и ультрасовременная машинка), влияющих на всё приложение; симуляция освещения (день, лампа, ночник, яркость).
@@ -165,7 +165,7 @@ The builds contain no preconfigured server, tokens or user projects. The Windows
   - **Screenplay** — Courier 12 pt, 1.5″ left margin, 1″ other margins, single spacing, no rules.
   - **Note** — compact type, ruled lines with a left margin, 1.5 line spacing.
   - **Poetry** — 12 pt, 1-inch margins, line breaks preserved, single spacing, no rules.
-- **Writing and layout** — a sheet rises from the typewriter; pages never flow automatically: “Pull sheet” moves the current sheet to the left panel, “Insert sheet” on the left creates a new blank sheet, and clicking a thumbnail opens an older sheet in the machine. Delete via trash/cross, `Ctrl+A` selects the text of the current sheet. Font and ruler settings are stored per project.
+- **Writing and layout** — a sheet rises from the typewriter; text never flows onto the next sheet automatically, and editing stays within the selected sheet. “Pull sheet” moves the current sheet to the left panel and inserts a fresh blank sheet; clicking a thumbnail opens an older sheet in the machine. Delete via trash/cross, `Ctrl+A` selects the text of the current sheet. Font and ruler settings are stored per project.
 - **PDF export** — the whole document (cover + all sheets); on Android it is saved to `Downloads/Manuscript`, on PC it is downloaded by the browser/Electron.
 - **Margin pins** — 8 sticker types: `!`, `?`, `★`, `✓`, `♥`, `⚑`, `⚡`, `☺`.
 - **Appearance** — 6 themes (Workshop, Night Shift, Library, Light Studio, Sepia, Cyberpunk — neon and an ultra-modern typewriter) applied to the whole app; plus lighting simulation (daylight, desk lamp, night light, intensity slider).

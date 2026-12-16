@@ -961,7 +961,6 @@
     'Поле ввода': 'Input field',
     'Синхронизация между устройствами': 'Sync between devices',
     'Настройки приложения': 'App settings',
-    'Вставить лист': 'Insert sheet',
   };
 
   let staticRecords = null;
@@ -1905,39 +1904,17 @@ let dlgTemplate = 'free';
     setActivePageState(pageIdx, { sound: true });
   }
 
-  // Вставляет новый пустой лист в машинку (кнопка «Вставить лист» слева)
-  function insertSheet() {
-    if (!activeProject || !geo) return;
-    if (!Array.isArray(activeProject.pages)) ensureProjectPages(activeProject, computeGeometry(geo.pw));
-    syncCurrentPageState();
-    activeProject.pages.push(emptyPageObj());
-    activeProject.updatedAt = Date.now();
-    scheduleSave();
-    ensureAudio();
-    playPaperRustle(0.75, 0.3);
-    setActivePageState(activeProject.pages.length - 1, { sound: false });
-  }
-
-  // Вытаскивает текущий лист из машинки в левую панель; следующий лист сам не подтягивается
+  // Вытаскивает текущий лист в левую панель и вставляет новый чистый лист
   function pullSheet() {
     if (!activeProject || !geo) return;
     if (curPage < 0 || !activePage()) return;
     syncCurrentPageState();
     flyOutSheet();
     playSheetOut();
+    activeProject.pages.push(emptyPageObj());
     activeProject.updatedAt = Date.now();
     scheduleSave();
-    curPage = -1;
-    ta.value = '';
-    prevValue = '';
-    strikeRanges = [];
-    ta.disabled = true;
-    ta.blur();
-    stage.classList.add('no-sheet');
-    curLine = 0;
-    lastCompleted = -1;
-    layout = null;
-    render({ noAnim: true, silent: true });
+    setActivePageState(activeProject.pages.length - 1, { sound: false });
   }
 
   function rebuildThumbs(pages, arrive) {
@@ -3789,24 +3766,16 @@ let dlgTemplate = 'free';
       ensureProjectPages(p, g);
       migrated = true;
     }
-    if (!p.pages.length) {
-      curPage = -1;
-      ta.value = '';
-      prevValue = '';
-      strikeRanges = [];
-      ta.disabled = true;
-      stage.classList.add('no-sheet');
-    } else {
-      curPage = p.pages.length - 1;
-      const pg = p.pages[curPage];
-      ta.disabled = false;
-      ta.value = pg.text || '';
-      prevValue = ta.value;
-      loadPageStrikes(pg);
-      const len = ta.value.length;
-      ta.setSelectionRange(len, len);
-      stage.classList.remove('no-sheet');
-    }
+    if (!p.pages.length) p.pages.push(emptyPageObj());
+    curPage = p.pages.length - 1;
+    const pg = p.pages[curPage];
+    ta.disabled = false;
+    ta.value = pg.text || '';
+    prevValue = ta.value;
+    loadPageStrikes(pg);
+    const len = ta.value.length;
+    ta.setSelectionRange(len, len);
+    stage.classList.remove('no-sheet');
     applyFontStyle();
     syncFontControls();
     syncRuleControls();
@@ -4900,12 +4869,6 @@ let dlgTemplate = 'free';
   // Кнопки
   pullBtn.addEventListener('mousedown', (e) => e.preventDefault());
   pullBtn.addEventListener('click', () => { ensureAudio(); pullSheet(); });
-  const insertSheetBtn = $('insertSheetBtn');
-  if (insertSheetBtn) {
-    insertSheetBtn.addEventListener('mousedown', (e) => e.preventDefault());
-    insertSheetBtn.addEventListener('click', () => { ensureAudio(); insertSheet(); });
-  }
-
   exportAll.addEventListener('mousedown', (e) => e.preventDefault());
   exportAll.addEventListener('click', () => {
     const idx = exportablePages();
