@@ -62,7 +62,7 @@
   // Версия приложения и репозиторий, из Releases которого проверяются обновления.
   // При выпуске новой версии обновите APP_VERSION, version в desktop/package.json,
   // а также versionName/versionCode в AndroidManifest.xml и android/build.ps1.
-  const APP_VERSION = '1.3.2';
+  const APP_VERSION = '1.3.3';
   const APP_RELEASE_REPO = 'anteaterantibus-tech/Manuscript';
 
   const FONT_CHOICES = {
@@ -4682,6 +4682,8 @@ let dlgTemplate = 'free';
 
   async function checkForUpdates(auto) {
     if (updateState.checking) return;
+    if (auto && lastUpdateCheckAt && Date.now() - lastUpdateCheckAt < 60000) return;
+    lastUpdateCheckAt = Date.now();
     updateState.checking = true;
     updateState.error = '';
     updateState.checked = true;
@@ -4713,9 +4715,31 @@ let dlgTemplate = 'free';
   if (updateDownloadBtn) updateDownloadBtn.addEventListener('click', () => {
     const target = updateDownloadTarget(updateState.release);
     if (!target) return;
+    if (window.AndroidBridge && typeof window.AndroidBridge.downloadApk === 'function' && !target.page) {
+      try {
+        const fileName = target.name || ('Manuscript-' + (updateState.latestVersion || 'update') + '-android.apk');
+        window.AndroidBridge.downloadApk(target.url, fileName);
+        closeUpdateDialog(true);
+        return;
+      } catch (e) {}
+    }
     openExternalUrl(target.url);
     closeUpdateDialog(true);
   });
+
+  let lastUpdateCheckAt = 0;
+  window.__checkUpdatesOnResume = function () {
+    setTimeout(() => { checkForUpdates(true); }, 500);
+  };
+  window.addEventListener('focus', () => {
+    setTimeout(() => { checkForUpdates(true); }, 700);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) setTimeout(() => { checkForUpdates(true); }, 400);
+  });
+  setInterval(() => {
+    if (!document.hidden) checkForUpdates(true);
+  }, 30 * 60 * 1000);
   refreshUpdateStatusUi();
 
   /* ============================================================

@@ -2,8 +2,13 @@ package ru.mashinka.typewriter;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.SoundPool;
@@ -190,8 +195,69 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/www/index.html?app=1");
     }
 
-    /** Мост: сохранение PDF, низколатентные звуки и HTTP-синхронизация в обход CORS/WebView. */
+    /** Мост: сохранение PDF, низколатентные звуки, загрузка APK и HTTP-синхронизация в обход CORS/WebView. */
     private class Bridge {
+        @JavascriptInterface
+        public void downloadApk(final String url, final String filename) {
+            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String safe = (filename == null || filename.trim().isEmpty()) ? "Manuscript-update.apk" : filename.replaceAll("[^A-Za-z0-9._-]", "_");
+                        if (!safe.toLowerCase().endsWith(".apk")) safe += ".apk";
+                        final DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                        if (dm == null) {
+                            toast("Не удалось запустить загрузку");
+                            return;
+                        }
+                        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                        req.setTitle(safe);
+                        req.setDescription("Загрузка обновления «Манускрипт»");
+                        req.setMimeType("application/vnd.android.package-archive");
+                        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                        req.setDestinationInExternalFilesDir(MainActivity.this, Environment.DIRECTORY_DOWNLOADS, safe);
+                        final long id = dm.enqueue(req);
+                        toast("Загрузка обновления началась…");
+                        final BroadcastReceiver receiver = new BroadcastReceiver() {
+                            @Override
+                            public void onReceive(Context context, Intent intent) {
+                                long got = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                                if (got != id) return;
+                                try { unregisterReceiver(this); } catch (Exception ignored) {}
+                                Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+                                if (c == null) return;
+                                try {
+                                    if (c.moveToFirst()) {
+                                        int st = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS));
+                                        if (st == DownloadManager.STATUS_SUCCESSFUL) {
+                                            Uri uri = dm.getUriForDownloadedFile(id);
+                                            if (uri != null) {
+                                                Intent i = new Intent(Intent.ACTION_VIEW);
+                                                i.setDataAndType(uri, "application/vnd.android.package-archive");
+                                                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                                startActivity(i);
+                                                toast("Загрузка завершена — установите обновление");
+                                            } else {
+                                                toast("Файл загружен в «Загрузки», откройте его вручную");
+                                            }
+                                        } else {
+                                            toast("Не удалось скачать обновление");
+                                        }
+                                    }
+                                } finally {
+                                    c.close();
+                                }
+                            }
+                        };
+                        registerReceiver(receiver, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+                    } catch (Exception e) {
+                        toast("Не удалось скачать обновление: " + e.getMessage());
+                    }
+                }
+            });
+        }
+
         @JavascriptInterface
         public void playSound(final String name, final double volume, final double rate) {
             try {
@@ -489,7 +555,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
-        if (webView != null) webView.onResume();
+        if (webView != null) {
+            webView.onResume();
+            try {
+                webView.evaluateJavascript("window.__checkUpdatesOnResume && window.__checkUpdatesOnResume()", null);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @Override
