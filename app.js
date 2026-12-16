@@ -62,7 +62,7 @@
   // Версия приложения и репозиторий, из Releases которого проверяются обновления.
   // При выпуске новой версии обновите APP_VERSION, version в desktop/package.json,
   // а также versionName/versionCode в AndroidManifest.xml и android/build.ps1.
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.3.1';
   const APP_RELEASE_REPO = 'anteaterantibus-tech/Manuscript';
 
   const FONT_CHOICES = {
