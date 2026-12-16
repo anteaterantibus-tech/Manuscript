@@ -62,7 +62,7 @@
   // Версия приложения и репозиторий, из Releases которого проверяются обновления.
   // При выпуске новой версии обновите APP_VERSION, version в desktop/package.json,
   // а также versionName/versionCode в AndroidManifest.xml и android/build.ps1.
-  const APP_VERSION = '1.3.1';
+  const APP_VERSION = '1.3.2';
   const APP_RELEASE_REPO = 'anteaterantibus-tech/Manuscript';
 
   const FONT_CHOICES = {
@@ -2996,10 +2996,10 @@ let dlgTemplate = 'free';
 
     if (e.key === 'Backspace') {
       ensureAudio();
-      playTypeKey('delete', 0.9);
-      lastKeyClick = performance.now();
-      jiggle();
       if (fontCfg.rough && !e.shiftKey && strikeAtCaret()) {
+        playTypeKey('delete', 0.9);
+        lastKeyClick = performance.now();
+        jiggle();
         e.preventDefault();
         return;
       }
@@ -3009,17 +3009,14 @@ let dlgTemplate = 'free';
       jiggle();
     } else if (e.key.length === 1) {
       ensureAudio();
-      playTypeKey(e.key === ' ' ? 'space' : 'char', e.key === ' ' ? 1 : 0.9);
-      lastKeyClick = performance.now();
       jiggle();
     }
   }, true);
 
   ta.addEventListener('input', (e) => {
     const isLineBreak = e.inputType === 'insertLineBreak';
-    const now = performance.now();
-    const play = !isLineBreak && (now - lastKeyClick > 45);
-    processChange(play);
+    // Звук на каждый ввод: и с физической, и с экранной клавиатуры
+    processChange(!isLineBreak);
   });
 
   // Некоторые браузеры/оболочки перехватывают Shift+Backspace до keydown —

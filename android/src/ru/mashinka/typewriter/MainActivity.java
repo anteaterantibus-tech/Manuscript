@@ -52,8 +52,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private SoundPool soundPool;
     private final Map<String, Integer> soundIds = new ConcurrentHashMap<>();
-    private final Map<Integer, String> soundNames = new ConcurrentHashMap<>();
-    private final java.util.Set<String> soundReady = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+    private final java.util.Set<Integer> soundLoadedIds = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Integer, Boolean>());
 
     private void initSoundPool() {
         try {
@@ -65,8 +64,11 @@ public class MainActivity extends Activity {
             soundPool.setOnLoadCompleteListener(new SoundPool.OnLoadCompleteListener() {
                 @Override
                 public void onLoadComplete(SoundPool sp, int sampleId, int status) {
-                    String name = soundNames.get(sampleId);
-                    if (name != null && status == 0) soundReady.add(name);
+                    if (status == 0) {
+                        soundLoadedIds.add(sampleId);
+                    } else {
+                        Log.w("MashinkaSound", "SoundPool load failed: id=" + sampleId + " status=" + status);
+                    }
                 }
             });
             final String[] names = {"key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "carriage_return", "bell", "paper_pick", "paper_slide", "sheet_delete"};
@@ -86,9 +88,9 @@ public class MainActivity extends Activity {
                             if (soundPool != null) {
                                 int id = soundPool.load(out.getAbsolutePath(), 1);
                                 soundIds.put(name, id);
-                                soundNames.put(id, name);
                             }
-                        } catch (Exception ignored) {
+                        } catch (Exception e) {
+                            Log.w("MashinkaSound", "Cannot load " + name + ": " + e.getMessage());
                         }
                     }
                 }
@@ -193,9 +195,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void playSound(final String name, final double volume, final double rate) {
             try {
-                if (name == null || soundPool == null || !soundReady.contains(name)) return;
+                if (name == null || soundPool == null) return;
                 Integer id = soundIds.get(name);
-                if (id == null) return;
+                if (id == null || !soundLoadedIds.contains(id)) return;
                 float v = (float) Math.max(0.0, Math.min(1.0, volume));
                 float r = (float) Math.max(0.5, Math.min(2.0, rate));
                 soundPool.play(id, v, v, 1, 0, r);
