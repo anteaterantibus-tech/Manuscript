@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -48,6 +50,52 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private final Map<String, String> bridgeResponses = new ConcurrentHashMap<>();
     private SharedPreferences prefs;
+    private SoundPool soundPool;
+    private final Map<String, Integer> soundIds = new ConcurrentHashMap<>();
+    private final Map<Integer, String> soundNames = new ConcurrentHashMap<>();
+    private final java.util.Set<String> soundReady = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+
+    private void initSoundPool() {
+        try {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+            soundPool = new SoundPool.Builder().setMaxStreams(16).setAudioAttributes(attrs).build();
+            soundPool.setOnLoadCompleteListener(new SoundPool.OnLoadCompleteListener() {
+                @Override
+                public void onLoadComplete(SoundPool sp, int sampleId, int status) {
+                    String name = soundNames.get(sampleId);
+                    if (name != null && status == 0) soundReady.add(name);
+                }
+            });
+            final String[] names = {"key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "carriage_return", "bell", "paper_pick", "paper_slide", "sheet_delete"};
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    File dir = new File(getCacheDir(), "mashinka_sounds");
+                    if (!dir.exists()) dir.mkdirs();
+                    for (String name : names) {
+                        try {
+                            File out = new File(dir, name + ".wav");
+                            try (InputStream is = getAssets().open("www/sounds/" + name + ".wav"); FileOutputStream fos = new FileOutputStream(out)) {
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                            }
+                            if (soundPool != null) {
+                                int id = soundPool.load(out.getAbsolutePath(), 1);
+                                soundIds.put(name, id);
+                                soundNames.put(id, name);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }, "MashinkaSoundLoad").start();
+        } catch (Exception ignored) {
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -56,6 +104,7 @@ public class MainActivity extends Activity {
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = getSharedPreferences("mashinka_prefs", MODE_PRIVATE);
+        initSoundPool();
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
@@ -139,8 +188,21 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/www/index.html?app=1");
     }
 
-    /** Мост: сохранение PDF и HTTP-синхронизация в обход CORS/WebView. */
+    /** Мост: сохранение PDF, низколатентные звуки и HTTP-синхронизация в обход CORS/WebView. */
     private class Bridge {
+        @JavascriptInterface
+        public void playSound(final String name, final double volume, final double rate) {
+            try {
+                if (name == null || soundPool == null || !soundReady.contains(name)) return;
+                Integer id = soundIds.get(name);
+                if (id == null) return;
+                float v = (float) Math.max(0.0, Math.min(1.0, volume));
+                float r = (float) Math.max(0.5, Math.min(2.0, rate));
+                soundPool.play(id, v, v, 1, 0, r);
+            } catch (Exception ignored) {
+            }
+        }
+
         @JavascriptInterface
         public void startSync(final String id, final String url, final String token, final String body) {
             new Thread(new Runnable() {
@@ -436,6 +498,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (soundPool != null) {
+            try { soundPool.release(); } catch (Exception ignored) {}
+            soundPool = null;
+        }
         if (webView != null) {
             webView.destroy();
             webView = null;

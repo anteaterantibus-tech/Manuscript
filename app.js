@@ -293,13 +293,17 @@
     return Array.isArray(raw) ? mergeStrikeRanges(raw) : [];
   }
 
-  function isStruck(idx) {
-    for (let i = 0; i < strikeRanges.length; i++) {
-      const r = strikeRanges[i];
+  function isStruckIn(ranges, idx) {
+    for (let i = 0; i < ranges.length; i++) {
+      const r = ranges[i];
       if (idx < r[0]) return false;
       if (idx < r[1]) return true;
     }
     return false;
+  }
+
+  function isStruck(idx) {
+    return isStruckIn(strikeRanges, idx);
   }
 
   function adjustStrikesForChange(ovStart, ovEnd, newLen) {
@@ -313,19 +317,121 @@
     strikeRanges = mergeStrikeRanges(out);
   }
 
-  function loadProjectStrikes(p) {
-    strikeRanges = sanitizeStrikes(p && p.strikes);
+  function loadPageStrikes(pg) {
+    strikeRanges = sanitizeStrikes(pg && pg.strikes);
   }
 
   function persistProjectStrikes() {
-    if (!activeProject) return;
-    activeProject.strikes = strikeRanges.map((r) => [r[0], r[1]]);
+    const pg = activePage();
+    if (!pg) return;
+    pg.strikes = strikeRanges.map((r) => [r[0], r[1]]);
     activeProject.updatedAt = Date.now();
     scheduleSave();
   }
 
   function addStrikeRange(from, to) {
     strikeRanges = mergeStrikeRanges(strikeRanges.concat([[from, to]]));
+  }
+
+  /* ---------- явные листы проекта (без автопереноса на следующую страницу) ---------- */
+
+  function emptyPageObj() {
+    return { text: '', strikes: [], notes: [] };
+  }
+
+  function sanitizePageObj(pg) {
+    const o = (pg && typeof pg === 'object') ? pg : {};
+    const text = typeof pg === 'string' ? pg : (typeof o.text === 'string' ? o.text : '');
+    const strikes = Array.isArray(o.strikes) ? sanitizeStrikes(o.strikes) : [];
+    const notes = Array.isArray(o.notes) ? o.notes.filter((n) => n && typeof n === 'object').map((n, i) => ({
+      id: typeof n.id === 'string' && n.id ? n.id : ('n' + i + '_' + Date.now().toString(36)),
+      type: PIN_TYPES.includes(n.type) ? n.type : 'pin',
+      anchor: Math.max(0, Math.round(Number(n.anchor) || 0)),
+    })) : [];
+    return { text, strikes, notes };
+  }
+
+  function sanitizePages(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.map(sanitizePageObj);
+  }
+
+  function activePage() {
+    if (!activeProject || !Array.isArray(activeProject.pages)) return null;
+    if (curPage < 0 || curPage >= activeProject.pages.length) return null;
+    return activeProject.pages[curPage] || null;
+  }
+
+  function syncCurrentPageState() {
+    const pg = activePage();
+    if (!pg) return;
+    pg.text = ta.value;
+    pg.strikes = strikeRanges.map((r) => [r[0], r[1]]);
+  }
+
+  function projectHasAnyText(p) {
+    if (!p) return false;
+    if (Array.isArray(p.pages)) return p.pages.some((pg) => pg && /\S/.test(String(pg.text || '')));
+    return /\S/.test(String(p.text || ''));
+  }
+
+  function pageLayoutFor(pg, g) {
+    const gg = g || geo || { cols: BASE_COLS, rows: 28 };
+    return layoutText((pg && pg.text) || '', gg.cols, gg.rows, layoutCfg.indent);
+  }
+
+  // Разбивает старый проект (один текст на весь документ) на отдельные листы
+  function splitLegacyProjectPages(text, cols, rows, indent, legacyStrikes, legacyNotes) {
+    const src = String(text || '');
+    const lay = layoutText(src, cols, rows, indent);
+    const strikeList = Array.isArray(legacyStrikes) ? legacyStrikes
+      .filter((r) => Array.isArray(r) && r.length >= 2)
+      .map((r) => [Math.max(0, Math.floor(Number(r[0]) || 0)), Math.max(0, Math.floor(Number(r[1]) || 0))])
+      .filter((r) => r[1] > r[0]) : [];
+    const noteList = Array.isArray(legacyNotes) ? legacyNotes.filter((n) => n && typeof n === 'object') : [];
+    const pages = [];
+    const ranges = [];
+    for (let pi = 0; pi < lay.pages.length; pi++) {
+      const plines = lay.pages[pi] || [];
+      const start = plines.length ? plines[0].start : src.length;
+      const end = plines.length ? plines[plines.length - 1].end : src.length;
+      const pg = { text: src.slice(start, end), strikes: [], notes: [] };
+      for (const [a, b] of strikeList) {
+        const aa = Math.max(a, start);
+        const bb = Math.min(b, end);
+        if (bb > aa) pg.strikes.push([aa - start, bb - start]);
+      }
+      pages.push(pg);
+      ranges.push({ pg, start, end });
+    }
+    if (!pages.length) {
+      pages.push(emptyPageObj());
+      ranges.push({ pg: pages[0], start: 0, end: 0 });
+    }
+    for (const n of noteList) {
+      const anchor = Math.max(0, Math.round(Number(n.anchor) || 0));
+      let target = ranges[ranges.length - 1];
+      for (const r of ranges) {
+        if (anchor >= r.start && anchor <= r.end) { target = r; break; }
+      }
+      const local = Math.max(0, Math.min(target.pg.text.length, anchor - target.start));
+      target.pg.notes.push({
+        id: typeof n.id === 'string' && n.id ? n.id : ('n' + target.pg.notes.length + '_' + Date.now().toString(36)),
+        type: PIN_TYPES.includes(n.type) ? n.type : 'pin',
+        anchor: local,
+      });
+    }
+    for (const pg of pages) pg.strikes = sanitizeStrikes(pg.strikes);
+    return pages;
+  }
+
+  function ensureProjectPages(p, g) {
+    if (!p) return [];
+    if (Array.isArray(p.pages)) return p.pages;
+    const gg = g || { cols: BASE_COLS, rows: 28 };
+    const indent = (p.layout && Number(p.layout.indent)) || (layoutCfg && Number(layoutCfg.indent)) || 0;
+    p.pages = splitLegacyProjectPages(p.text || '', gg.cols, gg.rows, indent, p.strikes, p.notes);
+    return p.pages;
   }
 
   function fontStack() {
@@ -855,6 +961,7 @@
     'Поле ввода': 'Input field',
     'Синхронизация между устройствами': 'Sync between devices',
     'Настройки приложения': 'App settings',
+    'Вставить лист': 'Insert sheet',
   };
 
   let staticRecords = null;
@@ -1219,12 +1326,13 @@ let dlgTemplate = 'free';
     });
   }
 
-  function renderSheetPins(newLayout, newPage, rows) {
+  function renderSheetPins(newLayout, rows) {
     if (!pinsLayer) return;
     pinsLayer.innerHTML = '';
-    if (!activeProject || !Array.isArray(activeProject.notes) || !activeProject.notes.length) return;
-    const pageLines = newLayout.pages[newPage] || [];
-    const resolved = resolveNotesForLines(activeProject.notes, pageLines, rows);
+    const pg = activePage();
+    if (!pg || !Array.isArray(pg.notes) || !pg.notes.length) return;
+    const pageLines = newLayout.lines || [];
+    const resolved = resolveNotesForLines(pg.notes, pageLines, rows);
     if (!resolved.length) return;
     const size = geo.fs * 0.95;
     const baseX = geo.padX * 0.42;
@@ -1250,10 +1358,11 @@ let dlgTemplate = 'free';
   }
 
   function removeNote(id) {
-    if (!activeProject || !Array.isArray(activeProject.notes)) return;
-    const before = activeProject.notes.length;
-    activeProject.notes = activeProject.notes.filter((n) => n.id !== id);
-    if (activeProject.notes.length === before) return;
+    const pg = activePage();
+    if (!pg || !Array.isArray(pg.notes)) return;
+    const before = pg.notes.length;
+    pg.notes = pg.notes.filter((n) => n.id !== id);
+    if (pg.notes.length === before) return;
     activeProject.updatedAt = Date.now();
     scheduleSave();
     render({ noAnim: true, silent: true });
@@ -1263,13 +1372,15 @@ let dlgTemplate = 'free';
   function addNoteAtRow(type, row) {
     if (!activeProject || !layout || !geo) return;
     if (!PIN_TYPES.includes(type)) return;
-    if (!Array.isArray(activeProject.notes)) activeProject.notes = [];
-    const pageLines = layout.pages[curPage] || [];
+    const pg = activePage();
+    if (!pg) return;
+    if (!Array.isArray(pg.notes)) pg.notes = [];
+    const pageLines = layout.lines || [];
     if (!pageLines.length) return;
     const r = Math.max(0, Math.min(pageLines.length - 1, row));
     const anchor = pageLines[r].start;
     const id = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    activeProject.notes.push({ id, type, anchor });
+    pg.notes.push({ id, type, anchor });
     activeProject.updatedAt = Date.now();
     scheduleSave();
     ensureAudio();
@@ -1282,12 +1393,12 @@ let dlgTemplate = 'free';
   let pinDrag = null;
 
   function pinRowAtPoint(x, y) {
-    if (!geo || !sheet || !layout) return -1;
+    if (!geo || !sheet || !layout || curPage < 0) return -1;
     if (y > slotY + 6) return -1;
     const rect = sheet.getBoundingClientRect();
     if (x < rect.left - 26 || x > rect.right + 26) return -1;
     if (y < rect.top || y > rect.bottom) return -1;
-    const pageLines = layout.pages[curPage] || [];
+    const pageLines = layout.lines || [];
     if (!pageLines.length) return -1;
     const maxRow = pageLines.length - 1;
     let row = Math.floor((y - rect.top - geo.padTop) / geo.lh);
@@ -1473,10 +1584,8 @@ let dlgTemplate = 'free';
       return;
     }
     const next = new Set();
-    const rows = geo.rows;
-    const startLine = curPage * rows;
-    const endLine = Math.min(layout.lines.length, startLine + rows);
-    for (let li = startLine; li < endLine; li++) {
+    const endLine = Math.min(layout.lines.length, geo.rows);
+    for (let li = 0; li < endLine; li++) {
       const L = layout.lines[li];
       if (!L || !L.text) continue;
       SPELL_WORD_RE.lastIndex = 0;
@@ -1589,7 +1698,9 @@ let dlgTemplate = 'free';
   function render(opts = {}) {
     if (!geo) return;
 
-    const text = ta.value;
+    const hasSheet = curPage >= 0 && !!activePage();
+    if (!hasSheet) ta.value = '';
+    const text = hasSheet ? ta.value : '';
     const cur = ta.selectionStart == null ? text.length : ta.selectionStart;
     const rawSelA = ta.selectionStart == null ? 0 : ta.selectionStart;
     const rawSelB = ta.selectionEnd == null ? rawSelA : ta.selectionEnd;
@@ -1600,21 +1711,14 @@ let dlgTemplate = 'free';
     const loc = locateCursor(newLayout, cur);
     const curLineObj = newLayout.lines[loc.li];
     const curIndent = curLineObj ? (curLineObj.indent || 0) : 0;
-    const newPage = Math.floor(loc.li / rowsPerPage);
     const r = loc.li % rowsPerPage;
 
-    const oldPage = curPage;
     const oldRow = curLine % rowsPerPage;
-    const pageChanged = newPage !== oldPage;
     const ff = (opts.freshFrom != null) ? opts.freshFrom : -1;
     const ft = (opts.freshTo != null) ? opts.freshTo : -1;
     const stagger = ff >= 0 && (ft - ff) > 1;
 
-    // Смена листа: старый лист «вылетает» вверх, новый появляется снизу
-    if (opts.live && newPage > oldPage && layout) {
-      flyOutSheet();
-      playSheetOut();
-    } else if (opts.live && !pageChanged && r > oldRow) {
+    if (opts.live && hasSheet && r > oldRow) {
       playLineFeed();
       playBell(0.6);
     }
@@ -1622,7 +1726,7 @@ let dlgTemplate = 'free';
     layout = newLayout;
 
     // Строки текущего листа: каждый символ — отдельная «литера»
-    const pageLines = newLayout.pages[newPage] || [];
+    const pageLines = newLayout.lines || [];
     const frag = document.createDocumentFragment();
     for (const L of pageLines) {
       const ln = document.createElement('div');
@@ -1664,7 +1768,7 @@ let dlgTemplate = 'free';
       frag.appendChild(ln);
     }
     typedEl.replaceChildren(frag);
-    renderSheetPins(newLayout, newPage, rowsPerPage);
+    renderSheetPins(newLayout, rowsPerPage);
 
     // Каретка
     const cx = (loc.col + curIndent) * geo.cw;
@@ -1673,20 +1777,15 @@ let dlgTemplate = 'free';
 
     // Положение листа: строка с кареткой всегда на одном уровне у слота
     const top = caretTop - geo.padTop - r * geo.lh;
-    if (pageChanged) sheet.classList.add('no-anim');
     sheet.style.transform = `translate(-50%, ${top.toFixed(2)}px)`;
-    if (pageChanged) {
-      void sheet.offsetWidth;
-      requestAnimationFrame(() => sheet.classList.remove('no-anim'));
-    }
 
-    curPage = newPage;
     curLine = loc.li;
 
-    stage.classList.toggle('has-text', text.length > 0);
+    stage.classList.toggle('has-text', hasSheet && text.length > 0);
+    stage.classList.toggle('no-sheet', !hasSheet);
 
     updateRail();
-    exportAll.disabled = exportablePages().length === 0;
+    exportAll.disabled = !projectHasAnyText(activeProject);
     scheduleSpellCheck();
   }
 
@@ -1698,22 +1797,19 @@ let dlgTemplate = 'free';
     return Array.isArray(p) && p.some((L) => L.text.trim() !== '');
   }
 
-  // Весь документ целиком: все листы, на которых есть текст (для кнопки «Скачать PDF» внизу)
+  // Весь документ целиком: все листы проекта (для кнопки «Скачать PDF» внизу)
   function exportablePages() {
-    if (!layout) return [];
-    const out = [];
-    for (let i = 0; i < layout.pages.length; i++) {
-      if (pageHasText(layout.pages[i])) out.push(i);
-    }
-    return out;
+    if (!activeProject || !Array.isArray(activeProject.pages)) return [];
+    if (!projectHasAnyText(activeProject)) return [];
+    return activeProject.pages.map((_, i) => i);
   }
 
   // Какие листы показывать слева: все, кроме того, что сейчас в машинке.
   // Пустые листы тоже остаются в списке — в том числе если уйти редактировать другой лист.
   function sidebarPageIndices() {
-    if (!layout) return [];
+    if (!activeProject || !Array.isArray(activeProject.pages)) return [];
     const out = [];
-    for (let i = 0; i < layout.pages.length; i++) {
+    for (let i = 0; i < activeProject.pages.length; i++) {
       if (i === curPage) continue;
       out.push(i);
     }
@@ -1724,12 +1820,19 @@ let dlgTemplate = 'free';
   let lastRailPages = [];
 
   function railSignature(pages) {
-    if (!layout) return '';
-    return pages.map((i) => i + ':' + (layout.pages[i] || []).map((L) => L.text).join('\n')).join('\u0001');
+    if (!activeProject || !Array.isArray(activeProject.pages)) return '';
+    return pages.map((i) => i + ':' + ((activeProject.pages[i] && activeProject.pages[i].text) || '')).join('\u0001');
   }
 
   function updateRail() {
-    if (!layout) return;
+    if (!activeProject || !Array.isArray(activeProject.pages)) {
+      thumbsEl.innerHTML = '';
+      railCount.textContent = t('sheets', { n: 0 });
+      railEmpty.style.display = '';
+      lastRailSig = null;
+      lastRailPages = [];
+      return;
+    }
     const pages = sidebarPageIndices();
     const sig = railSignature(pages);
     if (sig !== lastRailSig) {
@@ -1742,13 +1845,13 @@ let dlgTemplate = 'free';
       lastRailSig = sig;
       lastRailPages = pages;
     }
-    const totalWithText = layout.pages.filter(pageHasText).length;
+    const totalWithText = activeProject.pages.filter((pg) => pg && /\S/.test(String(pg.text || ''))).length;
     railCount.textContent = t('sheets', { n: totalWithText });
     railEmpty.style.display = pages.length > 0 ? 'none' : '';
   }
 
   function refreshThumbsOnly() {
-    if (!layout || !geo) return;
+    if (!layout || !geo || !activeProject) return;
     const st = thumbsEl.scrollTop;
     const pages = sidebarPageIndices();
     rebuildThumbs(pages, new Set());
@@ -1757,40 +1860,92 @@ let dlgTemplate = 'free';
     thumbsEl.scrollTop = st;
   }
 
-  // Возвращает лист из левой панели в машинку для редактирования
-  function openPageInMachine(pageIdx) {
-    if (!layout || !geo || !activeProject) return;
-    if (pageIdx === curPage) return;
-    const pageLines = layout.pages[pageIdx];
-    if (!pageLines || !pageLines.length) return;
-    const allLines = layout.lines;
-    const rows = geo.rows;
-    const firstLine = pageIdx * rows;
-    const lastLine = Math.min(allLines.length, (pageIdx + 1) * rows) - 1;
-    let target = null;
-    if (pageHasText(pageLines)) {
-      target = allLines[Math.min(lastLine, allLines.length - 1)];
-      for (let k = lastLine; k >= firstLine; k--) {
-        const L = allLines[k];
-        if (L && L.text.trim() !== '') { target = L; break; }
+  function setActivePageState(pageIdx, opts = {}) {
+    curPage = pageIdx;
+    const pg = activePage();
+    const text = pg ? (pg.text || '') : '';
+    ta.value = text;
+    prevValue = text;
+    loadPageStrikes(pg);
+    let pos = 0;
+    if (pg && geo) {
+      const lay = layoutText(text, geo.cols, geo.rows, layoutCfg.indent);
+      if (/\S/.test(text)) {
+        const maxLi = Math.min(lay.lines.length, geo.rows) - 1;
+        let target = lay.lines[Math.max(0, maxLi)];
+        for (let k = maxLi; k >= 0; k--) {
+          const L = lay.lines[k];
+          if (L && L.text.trim() !== '') { target = L; break; }
+        }
+        pos = Math.max(0, Math.min(text.length, target ? target.end : text.length));
+      } else {
+        const first = lay.lines[0];
+        pos = first ? Math.max(0, Math.min(text.length, first.start)) : 0;
       }
-    } else {
-      // Пустой лист открываем с первой строки (верхний левый угол), а не с конца листа
-      target = allLines[firstLine];
     }
-    if (!target) return;
-    const pos = Math.max(0, Math.min(ta.value.length, pageHasText(pageLines) ? target.end : target.start));
+    ta.disabled = false;
+    stage.classList.remove('no-sheet');
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(pos, pos);
+    curLine = 0;
+    lastCompleted = -1;
+    if (opts.sound !== false) {
+      ensureAudio();
+      playPaperRustle(0.85, 0.3);
+    }
+    render({ noAnim: true, silent: true });
+  }
+
+  // Открывает существующий лист из левой панели в машинку для редактирования
+  function openPageInMachine(pageIdx) {
+    if (!activeProject || !geo) return;
+    if (!Array.isArray(activeProject.pages) || pageIdx < 0 || pageIdx >= activeProject.pages.length) return;
+    if (pageIdx === curPage) return;
+    syncCurrentPageState();
+    setActivePageState(pageIdx, { sound: true });
+  }
+
+  // Вставляет новый пустой лист в машинку (кнопка «Вставить лист» слева)
+  function insertSheet() {
+    if (!activeProject || !geo) return;
+    if (!Array.isArray(activeProject.pages)) ensureProjectPages(activeProject, computeGeometry(geo.pw));
+    syncCurrentPageState();
+    activeProject.pages.push(emptyPageObj());
+    activeProject.updatedAt = Date.now();
+    scheduleSave();
     ensureAudio();
-    playPaperRustle(0.85, 0.3);
+    playPaperRustle(0.75, 0.3);
+    setActivePageState(activeProject.pages.length - 1, { sound: false });
+  }
+
+  // Вытаскивает текущий лист из машинки в левую панель; следующий лист сам не подтягивается
+  function pullSheet() {
+    if (!activeProject || !geo) return;
+    if (curPage < 0 || !activePage()) return;
+    syncCurrentPageState();
+    flyOutSheet();
+    playSheetOut();
+    activeProject.updatedAt = Date.now();
+    scheduleSave();
+    curPage = -1;
+    ta.value = '';
+    prevValue = '';
+    strikeRanges = [];
+    ta.disabled = true;
+    ta.blur();
+    stage.classList.add('no-sheet');
+    curLine = 0;
+    lastCompleted = -1;
+    layout = null;
     render({ noAnim: true, silent: true });
   }
 
   function rebuildThumbs(pages, arrive) {
     cancelThumbDrag();
     thumbsEl.innerHTML = '';
+    if (!activeProject || !Array.isArray(activeProject.pages)) return;
     for (const i of pages) {
+      const pg = activeProject.pages[i] || emptyPageObj();
       const thumb = document.createElement('div');
       thumb.className = 'thumb' + (arrive && arrive.has(i) ? ' arrive' : '');
       thumb.dataset.page = String(i);
@@ -1800,10 +1955,12 @@ let dlgTemplate = 'free';
       openBtn.className = 'thumb-open';
       openBtn.title = t('openSheetTitle', { n: i + 1 });
 
-      const thumbNotes = activeProject && Array.isArray(activeProject.notes)
-        ? resolveNotesForLines(activeProject.notes, layout.pages[i] || [], geo.rows)
+      const lay = pageLayoutFor(pg);
+      const lines = lay.lines || [];
+      const thumbNotes = Array.isArray(pg.notes)
+        ? resolveNotesForLines(pg.notes, lines, geo.rows)
         : [];
-      const cv = renderPageCanvas(layout.pages[i], 420, thumbNotes);
+      const cv = renderPageCanvas(lines, 420, thumbNotes, sanitizeStrikes(pg.strikes));
       openBtn.appendChild(cv);
 
       const meta = document.createElement('div');
@@ -1859,7 +2016,8 @@ let dlgTemplate = 'free';
   let thumbDrag = null;
 
   function requestDeletePage(idx) {
-    if (!layout || !geo || idx < 0 || idx >= layout.pages.length || idx === curPage) return;
+    if (!activeProject || !Array.isArray(activeProject.pages)) return;
+    if (idx < 0 || idx >= activeProject.pages.length || idx === curPage) return;
     pendingDeleteIdx = idx;
     confirmTitle.textContent = t('confirmDelSheet', { n: idx + 1 });
     confirmText.textContent = t('confirmDelSheetText');
@@ -1873,50 +2031,27 @@ let dlgTemplate = 'free';
     pendingDeleteIdx = -1;
   }
 
-  // Удаляет завершённый лист idx из текста проекта, сдвигая оставшиеся листы
+  // Удаляет лист idx из проекта; содержимое других листов не затрагивается
   function deletePage(idx) {
-    if (!layout || !geo) return;
-    const rows = geo.rows;
-    const lines = layout.lines;
-    const firstLine = idx * rows;
-    const nextLine = (idx + 1) * rows;
-    const first = lines[firstLine];
-    if (!first) return;
-    const removeStart = first.start;
-    const removeEnd = (nextLine < lines.length) ? lines[nextLine].start : ta.value.length;
-    if (removeEnd <= removeStart) return;
+    if (!activeProject || !Array.isArray(activeProject.pages)) return;
+    if (idx < 0 || idx >= activeProject.pages.length || idx === curPage) return;
     ensureAudio();
     playSheetDelete();
-
-    const oldText = ta.value;
-    const cur = ta.selectionStart == null ? oldText.length : ta.selectionStart;
-    const newText = oldText.slice(0, removeStart) + oldText.slice(removeEnd);
-    // пометки: на удалённом листе убираем, на следующих — сдвигаем
-    if (activeProject && Array.isArray(activeProject.notes)) {
-      const cut = removeEnd - removeStart;
-      activeProject.notes = activeProject.notes.map((n) => {
-        if (n.anchor >= removeEnd) return Object.assign({}, n, { anchor: n.anchor - cut });
-        if (n.anchor >= removeStart) return null;
-        return n;
-      }).filter(Boolean);
+    activeProject.pages.splice(idx, 1);
+    if (curPage >= 0 && idx < curPage) curPage -= 1;
+    if (curPage >= activeProject.pages.length) curPage = activeProject.pages.length - 1;
+    if (curPage < 0) {
+      ta.value = '';
+      prevValue = '';
+      strikeRanges = [];
+      ta.disabled = true;
+      stage.classList.add('no-sheet');
     }
-    let newCur = cur;
-    if (cur >= removeEnd) newCur = cur - (removeEnd - removeStart);
-    else if (cur > removeStart) newCur = removeStart;
-    newCur = Math.max(0, Math.min(newText.length, newCur));
-
-    adjustStrikesForChange(removeStart, removeEnd, 0);
-    ta.value = newText;
-    ta.setSelectionRange(newCur, newCur);
-    prevValue = newText;
-    if (activeProject) {
-      activeProject.text = newText;
-      activeProject.strikes = strikeRanges.map((r) => [r[0], r[1]]);
-      activeProject.updatedAt = Date.now();
-      scheduleSave();
-    }
+    activeProject.updatedAt = Date.now();
+    scheduleSave();
+    lastRailSig = null;
     render({ noAnim: true, silent: true });
-    ta.focus({ preventScroll: true });
+    if (curPage >= 0) ta.focus({ preventScroll: true });
   }
 
   confirmOk.addEventListener('click', () => {
@@ -2041,8 +2176,9 @@ let dlgTemplate = 'free';
   }
 
 
-  function renderPageCanvas(lines, canvasW, notesRows) {
+  function renderPageCanvas(lines, canvasW, notesRows, pageStrikes) {
     const g = geo;
+    const strikes = sanitizeStrikes(pageStrikes);
     const s = canvasW / g.pw;
     const ch = Math.round(g.ph * s);
     const cv = document.createElement('canvas');
@@ -2149,12 +2285,12 @@ let dlgTemplate = 'free';
         c.fillText(chx, (g.padL + (ind + k + 0.5) * g.cw) * s, y);
       }
       // зачёркнутые символы (исправления в режиме печатной машинки)
-      if (strikeRanges.length) {
+      if (strikes.length) {
         let k = 0;
         while (k < L.text.length) {
-          if (!isStruck(L.start + k)) { k++; continue; }
+          if (!isStruckIn(strikes, L.start + k)) { k++; continue; }
           let k2 = k;
-          while (k2 + 1 < L.text.length && isStruck(L.start + k2 + 1)) k2++;
+          while (k2 + 1 < L.text.length && isStruckIn(strikes, L.start + k2 + 1)) k2++;
           const x1 = (g.padL + (ind + k + 0.14) * g.cw) * s;
           const x2 = (g.padL + (ind + k2 + 0.86) * g.cw) * s;
           c.save();
@@ -2281,14 +2417,15 @@ let dlgTemplate = 'free';
   }
 
   // Полный PDF проекта: обложка + листы
-  async function exportProjectPdf(project, pagesLines, filename) {
+  async function exportProjectPdf(project, pageEntries, filename) {
     if (!geo || !project) return;
     try {
       const cvCover = await renderCoverCanvas(project, 1240);
       const jpegs = [canvasToJpeg(cvCover)];
-      for (const lines of pagesLines) {
-        const notes = resolveNotesForLines(project.notes, lines, geo.rows);
-        jpegs.push(canvasToJpeg(renderPageCanvas(lines, 1240, notes)));
+      for (const entry of pageEntries) {
+        const lines = entry.lines || [];
+        const notes = resolveNotesForLines(entry.notes || [], lines, geo.rows);
+        jpegs.push(canvasToJpeg(renderPageCanvas(lines, 1240, notes, entry.strikes || [])));
       }
       savePdfBytes(buildPdf(jpegs), filename);
     } catch (err) {
@@ -2513,6 +2650,7 @@ let dlgTemplate = 'free';
   function preloadSounds() {
     if (soundsPreloaded) return;
     soundsPreloaded = true;
+    if (window.AndroidBridge && typeof window.AndroidBridge.playSound === 'function') return;
     const urls = SOUND_KEYS.concat(Object.keys(SOUND_LIB).map((k) => SOUND_LIB[k]));
     urls.forEach((url, idx) => {
       if (soundBank[url]) return;
@@ -2540,6 +2678,13 @@ let dlgTemplate = 'free';
     preloadSounds();
     const start = () => {
       if (!soundOn) return;
+      if (window.AndroidBridge && typeof window.AndroidBridge.playSound === 'function') {
+        try {
+          const name = String(url).split('/').pop().replace(/\.wav$/i, '');
+          window.AndroidBridge.playSound(name, volume, rate);
+          return;
+        } catch (e) {}
+      }
       const bank = soundBank[url];
       if (!bank) return;
       const a = bank.voices[bank.next++ % bank.voices.length];
@@ -2635,9 +2780,13 @@ let dlgTemplate = 'free';
     if (e.animationName === 'jiggle') sheet.classList.remove('strike');
   });
 
-  // Обработка изменения текста: вычисляем, что именно впечатано
+  // Обработка изменения текста на текущем листе (без автоперехода на следующую страницу)
   function processChange(playSound) {
     if (spellPopup) closeSpellPopup();
+    if (curPage < 0 || !activePage()) {
+      ta.value = '';
+      return;
+    }
     const nv = ta.value;
     const ov = prevValue;
     let p = 0;
@@ -2648,6 +2797,18 @@ let dlgTemplate = 'free';
     const insFrom = p;
     const insTo = nv.length - s;
     const inserted = insTo > insFrom;
+
+    // Лист не может «переползти» на следующую страницу: держим не больше строк, чем помещается
+    if (geo && layoutText(nv, geo.cols, geo.rows, layoutCfg.indent).lines.length > geo.rows) {
+      const caret = ta.selectionStart == null ? nv.length : ta.selectionStart;
+      const restored = Math.max(0, Math.min(ov.length, caret - Math.max(0, insTo - insFrom)));
+      ta.value = ov;
+      ta.setSelectionRange(restored, restored);
+      ensureAudio();
+      playBell(0.35);
+      render({ noAnim: true, silent: true });
+      return;
+    }
 
     if (playSound) {
       ensureAudio();
@@ -2661,12 +2822,11 @@ let dlgTemplate = 'free';
     }
 
     adjustStrikesForChange(p, ov.length - s, insTo - insFrom);
-    if (activeProject) {
-      activeProject.strikes = strikeRanges.map((r) => [r[0], r[1]]);
-    }
+    const pg = activePage();
+    if (pg) pg.strikes = strikeRanges.map((r) => [r[0], r[1]]);
     prevValue = nv;
-    if (activeProject) {
-      activeProject.text = nv;
+    if (activeProject && pg) {
+      pg.text = nv;
       activeProject.updatedAt = Date.now();
       scheduleSave();
     }
@@ -2687,25 +2847,9 @@ let dlgTemplate = 'free';
 
   // Ctrl+A в машинке: выделяем весь текст текущего листа (видно подсветкой на бумаге)
   function selectCurrentPage() {
-    if (!layout || !geo) return;
-    const rows = geo.rows;
-    const lines = layout.lines;
-    const firstLine = curPage * rows;
-    const lastLine = Math.min(lines.length, (curPage + 1) * rows) - 1;
-    const first = lines[firstLine];
-    if (!first) return;
-    // конец выделения — конец последней непустой строки листа,
-    // чтобы пустые строки до конца листа (разделитель страниц) сохранялись
-    let lastContent = null;
-    for (let k = lastLine; k >= firstLine; k--) {
-      const L = lines[k];
-      if (L && L.text.trim() !== '') { lastContent = L; break; }
-    }
-    if (!lastContent) return;
-    const start = first.start;
-    const end = Math.max(start, lastContent.end);
+    if (!layout || !geo || curPage < 0) return;
     ta.focus({ preventScroll: true });
-    ta.setSelectionRange(start, end);
+    ta.setSelectionRange(0, ta.value.length);
     render({ noAnim: true, silent: true });
   }
 
@@ -2763,34 +2907,6 @@ let dlgTemplate = 'free';
     return true;
   }
 
-  // Вытащить лист: досрочно завершает текущий лист и начинает новый
-  function pullSheet() {
-    const text = ta.value;
-    if (!layout || !geo) return;
-    if (ta.selectionStart !== text.length || ta.selectionEnd !== text.length) {
-      // в машинке сейчас лист, возвращённый из левой панели: «выталкиваем» его и возвращаемся к концу документа
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(text.length, text.length);
-      ensureAudio();
-      playPaperRustle(0.6, 0.25);
-      render({ noAnim: true, silent: true });
-      return;
-    }
-    const r = curLine % geo.rows;
-    // пустой лист тоже можно вытащить: он завершится как чистый лист, а снизу выедет новый
-    const k = geo.rows - r;
-    ta.value = text + '\n'.repeat(k);
-    ta.setSelectionRange(ta.value.length, ta.value.length);
-    prevValue = ta.value;
-    if (activeProject) {
-      activeProject.text = ta.value;
-      activeProject.updatedAt = Date.now();
-      scheduleSave();
-    }
-    render({ live: true });
-    ta.focus({ preventScroll: true });
-  }
-
   // Клавиатура
   let lastShiftBackspaceAt = 0;
   window.addEventListener('keydown', (e) => {
@@ -2809,6 +2925,7 @@ let dlgTemplate = 'free';
       return;
     }
     if (hubVisible) return;
+    if (curPage < 0) return;
     const aeNow = document.activeElement;
     if (aeNow && aeNow !== ta && (aeNow.tagName === 'TEXTAREA' || (aeNow.tagName === 'INPUT' && (aeNow.type === 'text' || aeNow.type === 'search' || aeNow.type === 'number')))) return;
 
@@ -2934,6 +3051,7 @@ let dlgTemplate = 'free';
     if (e.key !== 'Backspace' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     if (performance.now() - lastShiftBackspaceAt < 350) return;
     if (hubVisible) return;
+    if (curPage < 0) return;
     if ((appSettingsDialog && appSettingsDialog.classList.contains('open')) || confirmDialog.classList.contains('open')) return;
     const ae = document.activeElement;
     if (ae && ae !== ta && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && (ae.type === 'text' || ae.type === 'search' || ae.type === 'number')))) return;
@@ -2968,13 +3086,13 @@ let dlgTemplate = 'free';
 
   // Индекс символа под точкой на листе (для клика, выделения мышкой/пальцем)
   function charIndexFromPoint(clientX, clientY) {
-    if (!layout || !geo) return -1;
+    if (!layout || !geo || curPage < 0) return -1;
     const rect = sheet.getBoundingClientRect();
     const y = clientY - rect.top - geo.padTop;
     const x = clientX - rect.left - geo.padL;
     let r = Math.floor(y / geo.lh);
     r = Math.max(0, Math.min(geo.rows - 1, r));
-    const li = Math.min(layout.lines.length - 1, curPage * geo.rows + r);
+    const li = Math.min(layout.lines.length - 1, r);
     const L = layout.lines[li];
     if (!L) return -1;
     const indent = L.indent || 0;
@@ -3043,6 +3161,7 @@ let dlgTemplate = 'free';
     closePanel();
     closeTimerPanel();
     if (e.target.closest('button')) return;
+    if (curPage < 0) { render({ noAnim: true, silent: true }); return; }
     e.preventDefault();
     ensureAudio();
     ta.focus({ preventScroll: true });
@@ -3132,10 +3251,12 @@ let dlgTemplate = 'free';
         type: PIN_TYPES.includes(n.type) ? n.type : 'pin',
         anchor: Math.max(0, Math.round(Number(n.anchor) || 0)),
       })) : [];
+      const pages = Array.isArray(p.pages) ? sanitizePages(p.pages) : undefined;
       return {
         id: p.id,
         name: String(p.name || 'Без названия'),
         text: typeof p.text === 'string' ? p.text : '',
+        pages,
         cover: {
           type: isImg ? 'image' : 'preset',
           preset: COVER_PRESETS.includes(c.preset) ? c.preset : 'paper',
@@ -3289,20 +3410,49 @@ let dlgTemplate = 'free';
         renderHub();
         return true;
       }
+      if (!Array.isArray(fresh.pages)) ensureProjectPages(fresh, computeGeometry(geo ? geo.pw : 760));
       activeProject = fresh;
       projectLabelEl.textContent = fresh.name;
-      if (fresh.text !== ta.value) {
-        ta.value = fresh.text;
-        prevValue = ta.value;
-        const len = ta.value.length;
-        ta.setSelectionRange(len, len);
-        curPage = 0;
+      const freshPages = fresh.pages || [];
+      let needReload = false;
+      if (curPage >= freshPages.length) {
+        curPage = freshPages.length ? freshPages.length - 1 : -1;
+        needReload = true;
+      }
+      const pgNow = curPage >= 0 ? freshPages[curPage] : null;
+      if (!pgNow) {
+        if (ta.value !== '' || !ta.disabled) {
+          curPage = -1;
+          ta.value = '';
+          prevValue = '';
+          strikeRanges = [];
+          ta.disabled = true;
+          stage.classList.add('no-sheet');
+          needReload = true;
+        }
+      } else {
+        const strikesNow = sanitizeStrikes(pgNow.strikes);
+        if ((pgNow.text || '') !== ta.value || JSON.stringify(strikesNow) !== JSON.stringify(strikeRanges)) {
+          ta.value = pgNow.text || '';
+          prevValue = ta.value;
+          strikeRanges = strikesNow;
+          ta.disabled = false;
+          stage.classList.remove('no-sheet');
+          const len = ta.value.length;
+          ta.setSelectionRange(len, len);
+          needReload = true;
+        }
+      }
+      if (needReload) {
         curLine = 0;
         lastCompleted = -1;
         lastRailSig = null;
         lastRailPages = [];
         layout = null;
         resize();
+      } else if (geo) {
+        lastRailSig = null;
+        render({ noAnim: true, silent: true });
       }
     }
     renderHub();
@@ -3359,7 +3509,7 @@ let dlgTemplate = 'free';
     refreshSyncStatusUi();
     try {
       if (activeProject) {
-        activeProject.text = ta.value;
+        syncCurrentPageState();
         activeProject.updatedAt = Date.now();
         if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
         saveLocalOnly();
@@ -3482,7 +3632,7 @@ let dlgTemplate = 'free';
 
   function flushActiveProject() {
     if (!activeProject) return;
-    activeProject.text = ta.value;
+    syncCurrentPageState();
     activeProject.updatedAt = Date.now();
     saveLocalOnly();
     if (serverMode) {
@@ -3509,6 +3659,10 @@ let dlgTemplate = 'free';
   }
 
   function projectStats(p) {
+    if (Array.isArray(p.pages)) {
+      const chars = p.pages.reduce((n, pg) => n + ((pg && typeof pg.text === 'string') ? pg.text.length : 0), 0);
+      return { lay: null, sheets: p.pages.length, chars };
+    }
     const cols = geo ? geo.cols : BASE_COLS;
     const rows = geo ? geo.rows : 28;
     const lay = layoutText(p.text || '', cols, rows, (p.layout && Number(p.layout.indent)) || 0);
@@ -3629,25 +3783,46 @@ let dlgTemplate = 'free';
     closePanel();
     projectLabelEl.textContent = p.name;
     loadProjectTextSettings(p);
-    loadProjectStrikes(p);
+    let migrated = false;
+    if (!Array.isArray(p.pages)) {
+      const g = computeGeometry(geo ? geo.pw : 760);
+      ensureProjectPages(p, g);
+      migrated = true;
+    }
+    if (!p.pages.length) {
+      curPage = -1;
+      ta.value = '';
+      prevValue = '';
+      strikeRanges = [];
+      ta.disabled = true;
+      stage.classList.add('no-sheet');
+    } else {
+      curPage = p.pages.length - 1;
+      const pg = p.pages[curPage];
+      ta.disabled = false;
+      ta.value = pg.text || '';
+      prevValue = ta.value;
+      loadPageStrikes(pg);
+      const len = ta.value.length;
+      ta.setSelectionRange(len, len);
+      stage.classList.remove('no-sheet');
+    }
     applyFontStyle();
     syncFontControls();
     syncRuleControls();
-
-    ta.value = p.text || '';
-    prevValue = ta.value;
-    const len = ta.value.length;
-    ta.setSelectionRange(len, len);
-    curPage = 0;
     curLine = 0;
     lastCompleted = -1;
     lastRailSig = null;
     lastRailPages = [];
     layout = null;
+    if (migrated) {
+      p.updatedAt = Date.now();
+      scheduleSave();
+    }
 
     resize();
     ensureAudio();
-    ta.focus({ preventScroll: true });
+    if (curPage >= 0) ta.focus({ preventScroll: true });
   }
 
   function backToHub() {
@@ -3770,6 +3945,7 @@ let dlgTemplate = 'free';
       id: 'p' + now.toString(36) + Math.random().toString(36).slice(2, 6),
       name,
       text: '',
+      pages: [emptyPageObj()],
       cover,
       notes: [],
       status: PROJECT_STATUSES.includes(dlgStatus) ? dlgStatus : 'new',
@@ -4724,14 +4900,22 @@ let dlgTemplate = 'free';
   // Кнопки
   pullBtn.addEventListener('mousedown', (e) => e.preventDefault());
   pullBtn.addEventListener('click', () => { ensureAudio(); pullSheet(); });
-
+  const insertSheetBtn = $('insertSheetBtn');
+  if (insertSheetBtn) {
+    insertSheetBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    insertSheetBtn.addEventListener('click', () => { ensureAudio(); insertSheet(); });
+  }
 
   exportAll.addEventListener('mousedown', (e) => e.preventDefault());
   exportAll.addEventListener('click', () => {
     const idx = exportablePages();
     if (!idx.length || !activeProject) return;
-    const linesList = idx.map((i) => layout.pages[i] || []);
-    exportProjectPdf(activeProject, linesList, safeFileName(activeProject.name) + '.pdf');
+    const entries = idx.map((i) => {
+      const pg = activeProject.pages[i] || emptyPageObj();
+      const lines = layoutText(pg.text || '', geo.cols, geo.rows, layoutCfg.indent).lines || [];
+      return { lines, notes: Array.isArray(pg.notes) ? pg.notes : [], strikes: pg.strikes || [] };
+    });
+    exportProjectPdf(activeProject, entries, safeFileName(activeProject.name) + '.pdf');
   });
 
   // Страховка: сцена никогда не должна прокручиваться (фокус на скрытом поле и т.п.)

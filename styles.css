@@ -299,6 +299,10 @@ body {
   border-top: 1px solid rgba(230, 210, 180, 0.07);
 }
 
+.rail-insert { width: 100%; margin-bottom: 10px; }
+
+#stage.no-sheet .caret { display: none; }
+
 .trash-zone {
   display: flex;
   align-items: center;
